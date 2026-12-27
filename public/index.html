@@ -79,12 +79,11 @@
             <div id="searchArea" class="flex flex-col items-center">
                 <div class="w-full max-w-2xl">
                     <div class="flex items-stretch mb-3 h-14 shadow-lg rounded-lg overflow-hidden">
-                        <!-- 首页按钮 (Removed as part of search bar, search is now a tab) -->
                         <!-- 搜索输入 -->
                         <input type="text" 
                                id="searchInput" 
                                class="flex-1 bg-[#111] border-y border-l border-[#333] text-white px-6 py-0 focus:outline-none transition-colors rounded-l-lg" 
-                               placeholder="搜索你喜欢的视频..." 
+                               placeholder="搜索片名或年份（如 2026、2025）..." 
                                autocomplete="off"
                                aria-label="视频搜索框">
                         <!-- 搜索按钮 -->
@@ -93,6 +92,18 @@
                                 aria-label="搜索按钮">
                             搜索
                         </button>
+                    </div>
+
+                    <!-- 按年份快速搜索 -->
+                    <div class="mt-2 flex flex-wrap items-center gap-1.5" aria-label="按年份快速搜索">
+                        <span class="text-xs text-gray-400 mr-1">按年份:</span>
+                        <button type="button" onclick="quickSearchByYear('2026')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2026</button>
+                        <button type="button" onclick="quickSearchByYear('2025')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2025</button>
+                        <button type="button" onclick="quickSearchByYear('2024')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2024</button>
+                        <button type="button" onclick="quickSearchByYear('2023')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2023</button>
+                        <button type="button" onclick="quickSearchByYear('2022')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2022</button>
+                        <button type="button" onclick="quickSearchByYear('2021')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2021</button>
+                        <button type="button" onclick="quickSearchByYear('2020')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2020</button>
                     </div>
                     
                     <!-- 添加最近搜索记录部分 -->
@@ -103,11 +114,24 @@
             </div>
 
              <!-- 搜索结果：初始隐藏 -->
-            <div id="resultsArea" class="w-full hidden mt-8">
+            <div id="resultsArea" class="w-full hidden mt-6">
                 <div class="mx-auto max-w-7xl px-2"> <!-- 添加最大宽度限制并居中 -->
-                    <div class="flex justify-end items-center mb-4">
-                        <div class="text-sm text-gray-400">
-                            <span id="searchResultsCount">0</span> 个结果
+                    <!-- 排序与年份筛选栏 -->
+                    <div id="searchFilterBar" class="mb-4 p-3 bg-[#151519] border border-[#2a2a32] rounded-lg space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-xs text-gray-400">排序:</span>
+                                <button type="button" data-search-sort="latest" onclick="setSearchSortMode('latest')" class="px-3 py-1 text-xs font-medium rounded-md bg-pink-600 text-white border border-pink-500 transition-colors">最新排序</button>
+                                <button type="button" data-search-sort="hot" onclick="setSearchSortMode('hot')" class="px-3 py-1 text-xs font-medium rounded-md bg-[#222] text-gray-300 border border-[#333] hover:bg-[#333] transition-colors">热门排序</button>
+                                <button type="button" data-search-sort="default" onclick="setSearchSortMode('default')" class="px-3 py-1 text-xs font-medium rounded-md bg-[#222] text-gray-300 border border-[#333] hover:bg-[#333] transition-colors">默认排序</button>
+                            </div>
+                            <div class="text-sm text-gray-400">
+                                <span id="searchResultsCount">0</span> 个结果
+                            </div>
+                        </div>
+                        <div id="searchYearFilterRow" class="flex flex-wrap items-center gap-1.5">
+                            <span class="text-xs text-gray-400 mr-1">年份筛选:</span>
+                            <div id="searchYearButtons" class="flex flex-wrap gap-1.5"></div>
                         </div>
                     </div>
                     <!-- 修改网格布局以适应大一些的横向卡片 -->

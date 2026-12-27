@@ -471,7 +471,8 @@ pub fn run() {
         downloader::cancel_video_download,
         downloader::cleanup_temp_file,
         downloader::save_file_desktop,
-        downloader::open_external_url
+        downloader::open_external_url,
+        downloader::fetch_image_data_url
     ])
     .setup(|_app| {
       // 可以在这里执行应用启动时的设置代码

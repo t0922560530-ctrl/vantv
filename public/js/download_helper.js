@@ -588,6 +588,57 @@
         }
     }, true);
 
+    const imageFallbackCache = new Map();
+
+    async function loadImageFallback(imgEl, originalUrl, fallbackAsset = 'image/nomedia.png') {
+        if (!imgEl || imgEl.dataset.vantvImgRetried === '1') {
+            if (imgEl && imgEl.src !== fallbackAsset) {
+                imgEl.onerror = null;
+                imgEl.src = fallbackAsset;
+                imgEl.classList.add('object-contain');
+            }
+            return;
+        }
+        imgEl.dataset.vantvImgRetried = '1';
+
+        const targetUrl = (originalUrl || imgEl.dataset.originalSrc || '').trim();
+        const invoke = getTauriInvoke();
+        if (!invoke || !targetUrl || (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://'))) {
+            imgEl.onerror = null;
+            imgEl.src = fallbackAsset;
+            imgEl.classList.add('object-contain');
+            return;
+        }
+
+        try {
+            let promise = imageFallbackCache.get(targetUrl);
+            if (!promise) {
+                if (imageFallbackCache.size > 200) {
+                    imageFallbackCache.clear();
+                }
+                promise = invoke('fetch_image_data_url', { url: targetUrl });
+                imageFallbackCache.set(targetUrl, promise);
+            }
+            const dataUrl = await promise;
+            if (dataUrl && typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+                imgEl.onerror = () => {
+                    imgEl.onerror = null;
+                    imgEl.src = fallbackAsset;
+                    imgEl.classList.add('object-contain');
+                };
+                imgEl.src = dataUrl;
+                return;
+            }
+        } catch (err) {
+            imageFallbackCache.delete(targetUrl);
+            console.warn('[VanTVDownload] Rust image fallback failed:', targetUrl, err);
+        }
+
+        imgEl.onerror = null;
+        imgEl.src = fallbackAsset;
+        imgEl.classList.add('object-contain');
+    }
+
     window.VanTVDownload = {
         isAndroidNative,
         getTauriInvoke,
@@ -597,6 +648,7 @@
         copyText,
         openExternalUrl,
         downloadVideo,
-        cancelVideoDownload
+        cancelVideoDownload,
+        loadImageFallback
     };
 })();

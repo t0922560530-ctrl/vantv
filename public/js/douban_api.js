@@ -81,6 +81,7 @@ async function fetchNewDoubanSearch(params = {}) {
         if (params.start) queryParams.append('start', params.start);
         if (params.genres) queryParams.append('genres', params.genres);
         if (params.countries) queryParams.append('countries', params.countries);
+        if (params.year_range) queryParams.append('year_range', params.year_range);
         // Ensure page_limit and page_start are not accidentally passed if old param names are used
         // The new API uses 'range' and 'start'.
         urlToFetch = `${DOUBAN_NEW_SEARCH_API_BASE}?${queryParams.toString()}`;

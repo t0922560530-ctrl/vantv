@@ -1006,6 +1006,83 @@ pub fn open_external_url(url: String) -> Result<(), String> {
     }
 }
 
+static IMAGE_CACHE: Lazy<Mutex<HashMap<String, String>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+const MAX_IMAGE_CACHE_ENTRIES: usize = 160;
+const MAX_IMAGE_BYTES: usize = 3 * 1024 * 1024;
+
+#[tauri::command]
+pub async fn fetch_image_data_url(url: String) -> Result<String, String> {
+    let trimmed = url.trim().to_string();
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        return Err("无效的图片链接".to_string());
+    }
+
+    if let Ok(cache) = IMAGE_CACHE.lock() {
+        if let Some(cached) = cache.get(&trimmed) {
+            return Ok(cached.clone());
+        }
+    }
+
+    let mut headers = HashMap::new();
+    headers.insert(
+        "Accept".to_string(),
+        "image/avif,image/webp,image/apng,image/*,*/*;q=0.8".to_string(),
+    );
+    if trimmed.contains("doubanio.com") || trimmed.contains("douban.com") {
+        headers.insert("Referer".to_string(), "https://movie.douban.com/".to_string());
+    } else if let Ok(parsed) = Url::parse(&trimmed) {
+        if let Some(host) = parsed.host_str() {
+            headers.insert(
+                "Referer".to_string(),
+                format!("{}://{}/", parsed.scheme(), host),
+            );
+        }
+    }
+
+    let client = build_http_client(Some(&headers), 15)?;
+    let resp = client
+        .get(&trimmed)
+        .send()
+        .await
+        .map_err(|e| format!("图片请求失败: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("图片返回 HTTP {}", resp.status().as_u16()));
+    }
+
+    let content_type = resp
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(';').next().unwrap_or("image/jpeg").trim().to_string())
+        .unwrap_or_else(|| "image/jpeg".to_string());
+
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("读取图片内容失败: {}", e))?;
+
+    if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
+        return Err("图片数据为空或过大".to_string());
+    }
+
+    let mime = if content_type.starts_with("image/") {
+        content_type
+    } else {
+        "image/jpeg".to_string()
+    };
+    let data_url = format!("data:{};base64,{}", mime, BASE64_STANDARD.encode(&bytes));
+
+    if let Ok(mut cache) = IMAGE_CACHE.lock() {
+        if cache.len() >= MAX_IMAGE_CACHE_ENTRIES {
+            cache.clear();
+        }
+        cache.insert(trimmed, data_url.clone());
+    }
+
+    Ok(data_url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

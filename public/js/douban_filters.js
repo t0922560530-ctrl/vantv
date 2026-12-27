@@ -1,5 +1,20 @@
 console.log('douban_filters.js loaded');
 
+// Common year filter options for both New API and Old API modes
+const DOUBAN_YEAR_OPTIONS = [
+    { name: '全部', value: '' },
+    { name: '2026', value: '2026,2026' },
+    { name: '2025', value: '2025,2025' },
+    { name: '2024', value: '2024,2024' },
+    { name: '2023', value: '2023,2023' },
+    { name: '2022', value: '2022,2022' },
+    { name: '2021', value: '2021,2021' },
+    { name: '2020', value: '2020,2020' },
+    { name: '2010年代', value: '2010,2019' },
+    { name: '2000年代', value: '2000,2009' },
+    { name: '更早', value: '1900,1999' }
+];
+
 // For New API
 const doubanFilterOptions = {
     contentType: { 
@@ -17,11 +32,16 @@ const doubanFilterOptions = {
         label: '地区',
         options: ['全部', '中国大陆', '美国', '香港', '台湾', '日本', '韩国', '英国', '法国', '德国', '意大利', '西班牙', '印度', '泰国', '俄罗斯', '伊朗', '加拿大', '澳大利亚', '爱尔兰', '瑞典', '巴西', '丹麦']
     },
+    year: {
+        paramName: 'year_range',
+        label: '年份',
+        options: DOUBAN_YEAR_OPTIONS
+    },
     sortBy: { // For New API
         paramName: 'sort',
         label: '排序方式',
-        options: [ { name: '按热度排序', value: 'T' }, { name: '按时间排序', value: 'R' }, { name: '按评分排序', value: 'S' } ],
-        defaultValue: 'S' 
+        options: [ { name: '按最新排序', value: 'R' }, { name: '按热门排序', value: 'T' }, { name: '按评分排序', value: 'S' } ],
+        defaultValue: 'R' 
     }
 };
 
@@ -30,6 +50,7 @@ window.currentSearchPageFilters = {
     tags: '', 
     genres: '',
     countries: '',
+    year_range: '',
     sort: doubanFilterOptions.sortBy.defaultValue, 
     start: 0,
     range: '0,10' 
@@ -40,9 +61,10 @@ window.currentOldApiFilters = {
     selectedContentType: '电影', 
     selectedTheme: '热门',       
     selectedRegion: '',      // Region filter is removed, but keep state for consistency
+    year_range: '',
     apiType: 'movie',        // Will be derived from '电影'
     apiTag: '电影',          // Base tag for '电影', will be overridden by selectedTheme '热门'
-    sort: 'recommend',       // Default to '综合排序'
+    sort: 'time',            // Default to '按最新排序'
     start: 0
 };
 
@@ -109,7 +131,7 @@ function initDoubanFilterControls(containerId) {
                 const savedState = JSON.parse(savedStateRaw);
                 if (savedState.mode === 'oldApi' && savedState.filters) {
                     // Merge saved state over defaults to ensure all properties are present
-                    const defaultOldFilters = { selectedContentType: '全部', selectedTheme: '', selectedRegion: '', apiType: 'movie', apiTag: '热门', sort: 'rank', start: 0 };
+                    const defaultOldFilters = { selectedContentType: '电影', selectedTheme: '热门', selectedRegion: '', year_range: '', apiType: 'movie', apiTag: '电影', sort: 'time', start: 0 };
                     window.currentOldApiFilters = { ...defaultOldFilters, ...savedState.filters };
                     restoredOldFilters = true;
                 }
@@ -118,12 +140,13 @@ function initDoubanFilterControls(containerId) {
         
         if (!restoredOldFilters) { 
             window.currentOldApiFilters = {
-                selectedContentType: '全部', 
-                selectedTheme: '',      
+                selectedContentType: '电影', 
+                selectedTheme: '热门',      
                 selectedRegion: '',     
+                year_range: '',
                 apiType: 'movie',        
-                apiTag: '热门',          
-                sort: 'rank',            
+                apiTag: '电影',          
+                sort: 'time',            
                 start: 0
             };
         }
@@ -135,6 +158,7 @@ function initDoubanFilterControls(containerId) {
                 tags: '', 
                 genres: '', 
                 countries: '', 
+                year_range: '',
                 sort: doubanFilterOptions.sortBy.defaultValue, 
                 start: 0, 
                 range: '0,10' 
@@ -202,9 +226,10 @@ function initOldApiFilterUIWithMatchedButtons(containerId) {
         selectedContentType: '电影', 
         selectedTheme: '热门', 
         selectedRegion: '', 
+        year_range: '',
         apiType: 'movie', 
         apiTag: '电影', // Base tag for '电影'
-        sort: 'recommend', 
+        sort: 'time', 
         start: 0 
     };
     // Ensure currentOldApiFilters aligns with new defaults if not already set by saved state
@@ -420,11 +445,12 @@ function initOldApiFilterUIWithMatchedButtons(containerId) {
     // const regionOptions = [...new Set(regionTags)].map(tag => ({name: tag, value: tag})); // Region filter removed
     // createOldApiButtonGroup('地区', regionOptions, window.currentOldApiFilters.selectedRegion, 'selectedRegion', false); // Region filter removed
     
+    createOldApiButtonGroup('年份', DOUBAN_YEAR_OPTIONS, window.currentOldApiFilters.year_range || '', 'year_range', false);
+
     const sortOptionsOldApi = [
-        { name: '综合排序', value: 'recommend' },
-        { name: '按时间排序', value: 'time' },
+        { name: '按最新排序', value: 'time' },
+        { name: '按热门排序', value: 'recommend' },
         { name: '按评价排序', value: 'rank' }
-        // { name: '按排行榜', value: 'chart_top_list' } // Removed as per request
     ];
     createOldApiButtonGroup('排序方式', sortOptionsOldApi, window.currentOldApiFilters.sort, 'sort', false);
 }
@@ -490,6 +516,7 @@ async function applySearchPageFilters(isLoadingMore = false) {
         tags: window.currentSearchPageFilters.tags || '',
         genres: window.currentSearchPageFilters.genres || '',
         countries: window.currentSearchPageFilters.countries || '',
+        year_range: window.currentSearchPageFilters.year_range || '',
         sort: window.currentSearchPageFilters.sort || doubanFilterOptions.sortBy.defaultValue,
         start: window.currentSearchPageFilters.start.toString(),
         range: window.currentSearchPageFilters.range || '0,10',
@@ -543,7 +570,7 @@ async function applyOldApiFilters(isLoadingMore = false) {
     if (!isLoadingMore) {
         window.currentOldApiFilters.start = 0;
         window.noMoreSearchPageFilterItems = false; 
-        resultsDiv.innerHTML = '<p class="col-span-full text-center text-gray-400 py-8">正在使用旧版API加载筛选结果...</p>';
+        resultsDiv.innerHTML = '<p class="col-span-full text-center text-gray-400 py-8">正在加载筛选结果...</p>';
         if (countEl) countEl.textContent = '0';
     } else if (window.isLoadingSearchPageFilters || window.noMoreSearchPageFilterItems) {
         return;
@@ -553,35 +580,54 @@ async function applyOldApiFilters(isLoadingMore = false) {
     if (loadingEl) loadingEl.style.display = 'flex';
 
     let finalApiType = window.currentOldApiFilters.apiType;
-    let finalApiTag = window.currentOldApiFilters.apiTag; // 默认使用内容类型决定的基础tag
+    let finalApiTag = window.currentOldApiFilters.apiTag;
 
-    // "全部" is no longer a selectable state for selectedTheme.
-    // selectedTheme will either be a specific tag (like "热门") or potentially empty if reset,
-    // though the new default logic aims to keep it set (e.g. to "热门").
     if (window.currentOldApiFilters.selectedTheme && window.currentOldApiFilters.selectedTheme !== '全部') {
         finalApiTag = window.currentOldApiFilters.selectedTheme;
     }
-    // If selectedTheme is empty (e.g. due to an unexpected state or if '热门' was not found),
-    // finalApiTag remains the base tag from ContentType (e.g., '电影' if ContentType is '电影').
-    
-    // 如果以上条件都不满足（例如 selectedTheme 是空字符串 '' or '全部' [though '全部' shouldn't happen]),
-    // finalApiTag 将保持为由内容类型决定的基础 tag (例如 '热门')。
-    // If selectedContentType is "全部" and no theme/region, finalApiTag is '热门' (set by content type click or default)
-    // and finalApiType is 'movie' (default for "全部" content type).
 
-    const { sort, start } = window.currentOldApiFilters;
+    const { sort, start, year_range } = window.currentOldApiFilters;
     const itemsPerPage = 20; 
     
-    console.log('[Debug Old API Filter] Selections before URL:', JSON.stringify(window.currentOldApiFilters));
-    
-    // Logic for chart_top_list sort has been removed.
-    // Always use the standard old API call.
-    const effectiveSort = sort; // sort is already from window.currentOldApiFilters.sort
-    
-    console.log(`[Debug Old API Filter] Derived apiType: ${finalApiType}, Derived apiTag for URL: ${finalApiTag}, Sort: ${effectiveSort}`);
-    const oldApiUrl = `https://movie.douban.com/j/search_subjects?type=${finalApiType}&tag=${encodeURIComponent(finalApiTag)}&sort=${effectiveSort}&page_limit=${itemsPerPage}&page_start=${start}`;
-    console.log('Applying Old API Douban Filters on Filter Page (Search Subjects):', oldApiUrl);
-    const dataPromise = fetchDoubanData(oldApiUrl);
+    let dataPromise;
+    if (year_range) {
+        // Route to /j/new_search_subjects when a year filter is active, because old search_subjects does not support year_range
+        const sortMapToNew = { time: 'R', recommend: 'T', rank: 'S' };
+        const mappedSort = sortMapToNew[sort] || 'R';
+        const contentTag = window.currentOldApiFilters.selectedContentType || '电影';
+        const nonGenreTags = ['热门', '最新', '经典', '豆瓣高分', '冷门佳片', '全部', '电影', '电视剧'];
+        const countryMap = {
+            '华语': '中国大陆', '美剧': '美国', '英剧': '英国', '韩剧': '韩国',
+            '日剧': '日本', '国产剧': '中国大陆', '港剧': '香港',
+            '美国': '美国', '韩国': '韩国', '日本': '日本', '欧美': '美国'
+        };
+        const paramsForYear = {
+            tags: contentTag,
+            sort: mappedSort,
+            year_range,
+            start: String(start || 0),
+            range: '0,10'
+        };
+        if (finalApiTag && !nonGenreTags.includes(finalApiTag)) {
+            if (countryMap[finalApiTag]) {
+                paramsForYear.countries = countryMap[finalApiTag];
+            } else if (finalApiTag === '日本动画') {
+                paramsForYear.tags = '动画';
+                paramsForYear.countries = '日本';
+            } else if (['动画', '综艺', '纪录片', '短片'].includes(finalApiTag)) {
+                paramsForYear.tags = finalApiTag;
+            } else {
+                paramsForYear.genres = finalApiTag;
+            }
+        }
+        console.log('[Filter] Year filter active in Old API mode, using new_search_subjects:', paramsForYear);
+        dataPromise = fetchNewDoubanSearch(paramsForYear);
+    } else {
+        const effectiveSort = sort || 'time';
+        const oldApiUrl = `https://movie.douban.com/j/search_subjects?type=${finalApiType}&tag=${encodeURIComponent(finalApiTag)}&sort=${effectiveSort}&page_limit=${itemsPerPage}&page_start=${start}`;
+        console.log('Applying Old API Douban Filters on Filter Page (Search Subjects):', oldApiUrl);
+        dataPromise = fetchDoubanData(oldApiUrl);
+    }
 
     try {
         const data = await dataPromise;

@@ -245,29 +245,27 @@ function renderDoubanCardsAsCarousel(data, carouselTrackElement, type, tagForCon
     data.subjects.forEach(item => { 
         const card = document.createElement("div");
         card.className = "flex-shrink-0 w-36 sm:w-40 bg-[#111] hover:bg-[#222] transition-all duration-300 rounded-lg overflow-hidden flex flex-col transform hover:scale-105 shadow-md hover:shadow-lg";
-        const safeTitle = item.title.replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
-        const safeRate = (item.rate || "暂无").replace(/</g, '<').replace(/>/g, '>');
-        let originalCoverUrl = item.cover || 'image/nomedia.png';
+        const safeTitle = String(item.title || '').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const safeTitleJs = String(item.title || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const safeRate = String(item.rate || "暂无").replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        let originalCoverUrl = item.cover || item.cover_url || 'image/nomedia.png';
         if (originalCoverUrl && originalCoverUrl.includes('doubanio.com')) {
             originalCoverUrl = originalCoverUrl.replace(/@.*?$/, '');
         }
-        let proxiedCoverUrl = 'image/nomedia.png';
-        if (typeof PROXY_URL !== 'undefined' && PROXY_URL && item.cover) {
-            proxiedCoverUrl = PROXY_URL + encodeURIComponent(item.cover);
-        }
+        const safeCoverAttr = originalCoverUrl.replace(/"/g, '&quot;');
         card.innerHTML = `
-            <div class="relative w-full aspect-[2/3] overflow-hidden cursor-pointer" onclick="fillAndSearchWithDouban('${safeTitle}')">
-                <img src="${originalCoverUrl}" alt="${safeTitle}" 
+            <div class="relative w-full aspect-[2/3] overflow-hidden cursor-pointer" onclick="fillAndSearchWithDouban('${safeTitleJs}')">
+                <img src="${safeCoverAttr}" data-original-src="${safeCoverAttr}" alt="${safeTitle}" 
                     class="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
-                    onerror="this.onerror=null; this.src='${proxiedCoverUrl}'; this.classList.add('object-contain');"
-                    loading="lazy" referrerpolicy="no-referrer">
+                    onerror="if(window.VanTVDownload){window.VanTVDownload.loadImageFallback(this, this.dataset.originalSrc);}else{this.onerror=null;this.src='image/nomedia.png';}"
+                    loading="lazy" referrerpolicy="no-referrer-when-downgrade">
                 <div class="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent"></div>
                 <div class="absolute bottom-1 left-1 bg-black/60 text-white text-xs px-1.5 py-0.5 rounded">
                     <span class="text-yellow-400">★</span> ${safeRate}
                 </div>
             </div>
             <div class="p-1.5 text-center bg-[#111]">
-                <button onclick="fillAndSearchWithDouban('${safeTitle}')" 
+                <button onclick="fillAndSearchWithDouban('${safeTitleJs}')" 
                         class="text-xs font-medium text-white truncate w-full hover:text-pink-400 transition leading-tight"
                         title="${safeTitle}">
                     ${safeTitle}
@@ -293,33 +291,28 @@ function renderCategoryGridCards(data, gridContainer) {
     data.subjects.forEach(item => { 
         const card = document.createElement("div");
         card.className = "card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md flex flex-col";
-        const safeTitle = item.title.replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
-        const safeRate = (item.rate || "暂无").replace(/</g, '<').replace(/>/g, '>');
-        // Use item.cover_url if available (from chart API), otherwise use item.cover
+        const safeTitle = String(item.title || '').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const safeTitleJs = String(item.title || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const safeRate = String(item.rate || "暂无").replace(/</g, '&lt;').replace(/>/g, '&gt;');
         let coverImage = item.cover_url || item.cover || 'image/nomedia.png';
         if (coverImage && coverImage.includes('doubanio.com')) {
             coverImage = coverImage.replace(/@.*?$/, '');
         }
-        
-        let proxiedCoverUrl = 'image/nomedia.png'; // Fallback for onerror
-        // Ensure the proxy logic uses the determined coverImage
-        if (typeof PROXY_URL !== 'undefined' && PROXY_URL && (item.cover_url || item.cover)) {
-            proxiedCoverUrl = PROXY_URL + encodeURIComponent(item.cover_url || item.cover);
-        }
+        const safeCoverAttr = coverImage.replace(/"/g, '&quot;');
 
         card.innerHTML = `
-            <div class="relative w-full aspect-[2/3] overflow-hidden" onclick="fillAndSearchWithDouban('${safeTitle}')">
-                <img src="${coverImage}" alt="${safeTitle}" 
+            <div class="relative w-full aspect-[2/3] overflow-hidden" onclick="fillAndSearchWithDouban('${safeTitleJs}')">
+                <img src="${safeCoverAttr}" data-original-src="${safeCoverAttr}" alt="${safeTitle}" 
                      class="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
-                     onerror="this.onerror=null; this.src='${proxiedCoverUrl}'; this.classList.add('object-contain');"
-                     loading="lazy" referrerpolicy="no-referrer">
+                     onerror="if(window.VanTVDownload){window.VanTVDownload.loadImageFallback(this, this.dataset.originalSrc);}else{this.onerror=null;this.src='image/nomedia.png';}"
+                     loading="lazy" referrerpolicy="no-referrer-when-downgrade">
                 <div class="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent"></div>
                 <div class="absolute bottom-1 left-1 bg-black/60 text-white text-xs px-1.5 py-0.5 rounded">
                     <span class="text-yellow-400">★</span> ${safeRate}
                 </div>
             </div>
             <div class="p-2 text-center flex-grow flex flex-col justify-between bg-[#111]">
-                <h3 class="text-sm font-medium text-white truncate w-full hover:text-pink-400 transition leading-tight" title="${safeTitle}" onclick="fillAndSearchWithDouban('${safeTitle}')">
+                <h3 class="text-sm font-medium text-white truncate w-full hover:text-pink-400 transition leading-tight" title="${safeTitle}" onclick="fillAndSearchWithDouban('${safeTitleJs}')">
                     ${safeTitle}
                 </h3>
             </div>
@@ -341,33 +334,28 @@ function renderDoubanSearchResultsGrid(data, gridContainer) {
     data.subjects.forEach(item => {
         const card = document.createElement("div");
         card.className = "card-hover bg-[#111] rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02] h-full shadow-sm hover:shadow-md flex flex-col";
-        const safeTitle = item.title.replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
-        const safeRate = (item.rate || "暂无").replace(/</g, '<').replace(/>/g, '>');
-        // Use item.cover_url if available (from chart API), otherwise use item.cover
+        const safeTitle = String(item.title || '').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const safeTitleJs = String(item.title || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const safeRate = String(item.rate || "暂无").replace(/</g, '&lt;').replace(/>/g, '&gt;');
         let coverImage = item.cover_url || item.cover || 'image/nomedia.png';
         if (coverImage && coverImage.includes('doubanio.com')) {
             coverImage = coverImage.replace(/@.*?$/, '');
         }
-
-        let proxiedCoverUrl = 'image/nomedia.png'; // Fallback for onerror
-        // Ensure the proxy logic uses the determined coverImage
-        if (typeof PROXY_URL !== 'undefined' && PROXY_URL && (item.cover_url || item.cover)) {
-            proxiedCoverUrl = PROXY_URL + encodeURIComponent(item.cover_url || item.cover);
-        }
+        const safeCoverAttr = coverImage.replace(/"/g, '&quot;');
 
         card.innerHTML = `
-            <div class="relative w-full aspect-[2/3] overflow-hidden" onclick="fillAndSearchWithDouban('${safeTitle}')">
-                <img src="${coverImage}" alt="${safeTitle}" 
+            <div class="relative w-full aspect-[2/3] overflow-hidden" onclick="fillAndSearchWithDouban('${safeTitleJs}')">
+                <img src="${safeCoverAttr}" data-original-src="${safeCoverAttr}" alt="${safeTitle}" 
                      class="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
-                     onerror="this.onerror=null; this.src='${proxiedCoverUrl}'; this.classList.add('object-contain');"
-                     loading="lazy" referrerpolicy="no-referrer">
+                     onerror="if(window.VanTVDownload){window.VanTVDownload.loadImageFallback(this, this.dataset.originalSrc);}else{this.onerror=null;this.src='image/nomedia.png';}"
+                     loading="lazy" referrerpolicy="no-referrer-when-downgrade">
                 <div class="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent"></div>
                 <div class="absolute bottom-1 left-1 bg-black/60 text-white text-xs px-1.5 py-0.5 rounded">
                     <span class="text-yellow-400">★</span> ${safeRate}
                 </div>
             </div>
             <div class="p-2 text-center flex-grow flex flex-col justify-between bg-[#111]">
-                <h3 class="text-sm font-medium text-white truncate w-full hover:text-pink-400 transition leading-tight" title="${safeTitle}" onclick="fillAndSearchWithDouban('${safeTitle}')">
+                <h3 class="text-sm font-medium text-white truncate w-full hover:text-pink-400 transition leading-tight" title="${safeTitle}" onclick="fillAndSearchWithDouban('${safeTitleJs}')">
                     ${safeTitle}
                 </h3>
             </div>
