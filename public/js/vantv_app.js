@@ -434,8 +434,14 @@
                 <!-- 3. 最新上架（首頁最重要區塊，依 published_at DESC） -->
                 <section class="v2-section">
                     <div class="v2-section-header">
-                        <h2 class="v2-section-title">最新上架</h2>
-                        <button type="button" class="v2-more-link" onclick="VantvApp.navigate('search', '', { sort: 'published_at' })">查看更多 →</button>
+                        <div class="flex items-center gap-3 flex-wrap">
+                            <h2 class="v2-section-title">最新上架</h2>
+                            <span id="v2LastUpdatedLabel" class="text-xs text-slate-400"></span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button type="button" class="v2-tab" style="padding:4px 10px;font-size:12px;" onclick="VantvApp.refreshCatalog()">⟳ 更新片單</button>
+                            <button type="button" class="v2-more-link" onclick="VantvApp.navigate('search', '', { sort: 'published_at' })">查看更多 →</button>
+                        </div>
                     </div>
                     <div id="v2HomeLatestPublished" class="v2-shelf">${renderSkeletonCards(8, true)}</div>
                 </section>
@@ -595,26 +601,49 @@
         homeState.animePool = anime;
         homeState.docPool = docs;
 
-        // 1) Hero featured: prefer real items with valid poster + description
-        const combinedForHero = [...movies, ...series, ...latestAll].filter(i => i.poster_url && i.poster_url.startsWith('http'));
+        const nowDate = new Date();
+        const currentYear = nowDate.getFullYear();
+        const updatedEl = document.getElementById('v2LastUpdatedLabel');
+        if (updatedEl) {
+            const hh = String(nowDate.getHours()).padStart(2, '0');
+            const mm = String(nowDate.getMinutes()).padStart(2, '0');
+            updatedEl.textContent = `已同步最新片單 (${hh}:${mm})`;
+        }
+
+        // Merge latestAll + freshly fetched movies + series so 最新上架 always contains both newest movies & newest series
+        const mergedLatestMap = new Map();
+        for (const it of [...latestAll, ...movies, ...series]) {
+            if (it.media_type !== 'movie' && it.media_type !== 'series') continue;
+            const k = `${it.media_type}:${it.title.toLowerCase()}`;
+            const prev = mergedLatestMap.get(k);
+            if (!prev || (it.published_at || 0) > (prev.published_at || 0)) {
+                mergedLatestMap.set(k, it);
+            }
+        }
+        const mergedLatestPool = Array.from(mergedLatestMap.values());
+
+        // 1) Hero featured: prefer recent real releases (currentYear - 1 or newer) sorted by published_at DESC
+        const sortedForHero = window.VantvData.sortMediaItems(
+            mergedLatestPool.filter(i => i.poster_url && i.poster_url.startsWith('http')),
+            'published_at'
+        );
+        const recentForHero = sortedForHero.filter(i => i.release_year >= currentYear - 1);
+        const heroCandidates = recentForHero.length >= 3 ? recentForHero : sortedForHero;
         const seenHero = new Set();
         heroItems = [];
-        for (const it of combinedForHero) {
+        for (const it of heroCandidates) {
             if (!seenHero.has(it.title) && (it.description || it.rating)) {
                 seenHero.add(it.title);
                 heroItems.push(it);
                 if (heroItems.length >= 5) break;
             }
         }
-        if (heroItems.length === 0) heroItems = combinedForHero.slice(0, 5);
+        if (heroItems.length === 0) heroItems = heroCandidates.slice(0, 5);
         renderHeroBanner(0);
         startHeroRotation();
 
         // 2) 最新上架: Movies + Series strictly ORDER BY published_at DESC (NOT release_year!)
-        const latestPublished = window.VantvData.sortMediaItems(
-            latestAll.filter(i => i.media_type === 'movie' || i.media_type === 'series'),
-            'published_at'
-        ).slice(0, 16);
+        const latestPublished = window.VantvData.sortMediaItems(mergedLatestPool, 'published_at').slice(0, 18);
         const pubEl = document.getElementById('v2HomeLatestPublished');
         if (pubEl) {
             pubEl.innerHTML = latestPublished.length > 0
@@ -626,7 +655,7 @@
         const latestMovies = window.VantvData.sortMediaItems(
             movies.filter(i => i.media_type === 'movie'),
             'published_at'
-        ).slice(0, 16);
+        ).slice(0, 18);
         const movEl = document.getElementById('v2HomeLatestMovies');
         if (movEl) {
             movEl.innerHTML = latestMovies.length > 0
@@ -638,7 +667,7 @@
         const latestSeries = window.VantvData.sortMediaItems(
             series.filter(i => i.media_type === 'series'),
             'latest_episode_at'
-        ).slice(0, 16);
+        ).slice(0, 18);
         const serEl = document.getElementById('v2HomeLatestSeries');
         if (serEl) {
             serEl.innerHTML = latestSeries.length > 0
@@ -678,22 +707,23 @@
 
         shelf.innerHTML = renderSkeletonCards(8, true);
         let items = [];
+        const currentYear = new Date().getFullYear();
         if (tab === 'anime_movie') {
             items = homeState.animePool.filter(i => window.VantvData.detectAnimeSubType(i) === 'anime_movie');
             if (items.length < 6) {
-                const douban = await window.VantvData.fetchDoubanFeed({ tags: '电影', genres: '动画', sort: 'R', mediaTypeHint: 'anime' });
+                const douban = await window.VantvData.fetchDoubanFeed({ tags: '电影', genres: '动画', year_range: `${currentYear - 1},${currentYear}`, sort: 'R', mediaTypeHint: 'anime' });
                 items = [...items, ...douban];
             }
         } else if (tab === 'anime_series') {
             items = homeState.animePool.filter(i => window.VantvData.detectAnimeSubType(i) === 'anime_series');
             if (items.length < 6) {
-                const douban = await window.VantvData.fetchDoubanFeed({ tags: '电视剧', genres: '动画', sort: 'R', mediaTypeHint: 'anime' });
+                const douban = await window.VantvData.fetchDoubanFeed({ tags: '电视剧', genres: '动画', year_range: `${currentYear - 1},${currentYear}`, sort: 'R', mediaTypeHint: 'anime' });
                 items = [...items, ...douban];
             }
         } else if (tab === 'latest') {
             items = window.VantvData.sortMediaItems(homeState.animePool, 'published_at');
         } else {
-            items = await window.VantvData.fetchDoubanFeed({ tags: '动画', sort: 'T', mediaTypeHint: 'anime' });
+            items = await window.VantvData.fetchDoubanFeed({ tags: '动画', year_range: `${currentYear - 1},${currentYear}`, sort: 'T', mediaTypeHint: 'anime' });
         }
 
         if (currentRoute.page !== 'home') return;
@@ -722,13 +752,15 @@
     }
 
     async function fetchRankingItems(tab) {
+        const currentYear = new Date().getFullYear();
         if (tab === 'weekly_hot') {
-            return window.VantvData.fetchDoubanFeed({ sort: 'T', tags: '', mediaTypeHint: 'movie' });
+            // Focus 本週熱門 on recent releases (currentYear - 1 ~ currentYear) so old classics don't dominate weekly trending
+            return window.VantvData.fetchDoubanFeed({ sort: 'T', tags: '', year_range: `${currentYear - 1},${currentYear}`, mediaTypeHint: 'movie' });
         }
         if (tab === 'top_rated') {
             return window.VantvData.fetchDoubanFeed({ sort: 'S', tags: '', mediaTypeHint: 'movie' });
         }
-        // most_viewed: check real vod_hits first; if sources have 0 hits, fall back honestly to Douban popularity (T)
+        // most_viewed: check real vod_hits first; if sources have 0 hits, fall back honestly to Douban recent hot movies
         const pool = homeState.vodPool.length > 0
             ? homeState.vodPool
             : await window.VantvData.fetchVodMultiPage({ mediaType: 'all', pages: [1, 2], maxSources: 2 });
@@ -736,7 +768,17 @@
         if (withRealHits.length >= 6) {
             return window.VantvData.sortMediaItems(withRealHits, 'view_count');
         }
-        return window.VantvData.fetchDoubanFeed({ sort: 'T', tags: '电影', mediaTypeHint: 'movie' });
+        return window.VantvData.fetchDoubanFeed({ sort: 'T', tags: '电影', year_range: `${currentYear - 1},${currentYear}`, mediaTypeHint: 'movie' });
+    }
+
+    function refreshCatalog() {
+        if (window.VantvData && typeof window.VantvData.clearAllCaches === 'function') {
+            window.VantvData.clearAllCaches();
+        }
+        if (typeof showToast === 'function') {
+            showToast('正在從片源重新抓取最新片單...', 'info');
+        }
+        renderRoute(currentRoute);
     }
 
     // =========================================================================
@@ -1803,6 +1845,7 @@
     window.VantvApp = {
         init: initVantv2App,
         navigate,
+        refreshCatalog,
         toggleMobileMenu,
         closeMobileMenu,
         openItem,

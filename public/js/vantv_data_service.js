@@ -381,6 +381,20 @@
         return BANNED_ADULT_KEYWORDS.some(k => text.includes(k));
     }
 
+    function clearAllCaches() {
+        memoryCache.clear();
+        inflightCache.clear();
+        sourceCategoryCache.clear();
+        try {
+            for (let i = sessionStorage.length - 1; i >= 0; i--) {
+                const key = sessionStorage.key(i);
+                if (key && (key.startsWith('douban_api_cache_') || key.startsWith('doubanCache_'))) {
+                    sessionStorage.removeItem(key);
+                }
+            }
+        } catch (_) { /* ignore */ }
+    }
+
     async function getSourceCategories(source) {
         if (sourceCategoryCache.has(source.code)) {
             return sourceCategoryCache.get(source.code);
@@ -388,27 +402,67 @@
         try {
             const data = await httpGetJson(`${source.api}/api.php/provide/vod/?ac=list`, {}, 8);
             const classes = Array.isArray(data.class) ? data.class : [];
-            const buckets = { movie: [], series: [], anime: [], documentary: [] };
+            const leafBuckets = { movie: [], series: [], anime: [], documentary: [] };
+            const parentFallbacks = { movie: [], series: [], anime: [], documentary: [] };
+
+            // Identify parent IDs that have children so we NEVER query empty parent containers (e.g., t=1 returning 1998 orphan)
+            const parentIdsWithChildren = new Set();
+            for (const c of classes) {
+                const pid = Number(c.type_pid || 0);
+                if (pid > 0) parentIdsWithChildren.add(pid);
+            }
+
+            // Determine top-level parent IDs by name
+            let movieParentId = 1, seriesParentId = 2, animeParentId = 4;
+            for (const c of classes) {
+                const pid = Number(c.type_pid || 0);
+                const id = Number(c.type_id);
+                const name = String(c.type_name || '');
+                if (pid === 0) {
+                    if (/电影|電影/.test(name)) movieParentId = id;
+                    else if (/连续|連續|电视|電視/.test(name)) seriesParentId = id;
+                    else if (/动漫|動漫|动画|動畫/.test(name)) animeParentId = id;
+                }
+            }
+
             for (const c of classes) {
                 const name = String(c.type_name || '');
                 const pid = Number(c.type_pid || 0);
                 const id = Number(c.type_id);
                 if (!id) continue;
+                if (/福利|伦理|倫理|里番|解说|解說|预告|預告|体育|體育|足球|篮球|短剧|短劇/.test(name)) continue;
+
+                const isContainerParent = pid === 0 && parentIdsWithChildren.has(id);
+
                 if (/纪录|記錄|记录|紀錄/.test(name)) {
-                    buckets.documentary.push(id);
-                } else if (/动漫|動漫|动画|動畫/.test(name) || pid === 4) {
-                    if (pid === 0 || buckets.anime.length === 0) buckets.anime.push(id);
-                    else buckets.anime.push(id);
-                } else if (/电影|電影/.test(name) && pid === 0) {
-                    buckets.movie.unshift(id);
-                } else if (/连续剧|連續劇|电视剧|電視劇/.test(name) && pid === 0) {
-                    buckets.series.unshift(id);
-                } else if (pid === 1 && !/福利|伦理|紀錄|记录/.test(name)) {
-                    buckets.movie.push(id);
-                } else if (pid === 2) {
-                    buckets.series.push(id);
+                    leafBuckets.documentary.push({ id, name, priority: 10 });
+                } else if (/动漫|動漫|动画|動畫|番剧|番劇/.test(name) || pid === animeParentId) {
+                    const target = isContainerParent ? parentFallbacks.anime : leafBuckets.anime;
+                    const prio = /日韩|日韓|日本/.test(name) ? 10 : (/国产|國產|大陆|大陸/.test(name) ? 9 : (/欧美|歐美/.test(name) ? 8 : 5));
+                    target.push({ id, name, priority: prio });
+                } else if (pid === seriesParentId || (/剧|劇/.test(name) && !/动漫|動漫|综艺|綜藝/.test(name))) {
+                    const target = isContainerParent ? parentFallbacks.series : leafBuckets.series;
+                    const prio = /国产|國產|大陆|大陸/.test(name) ? 10 : (/韩|韓/.test(name) ? 9 : (/欧美|歐美/.test(name) ? 8 : (/日/.test(name) ? 7 : (/台|港/.test(name) ? 6 : 4))));
+                    target.push({ id, name, priority: prio });
+                } else if (pid === movieParentId || /电影|電影|动作片|動作片|喜剧片|喜劇片|科幻片|剧情片|劇情片|爱情片|愛情片|恐怖片|战争片|戰爭片/.test(name)) {
+                    const target = isContainerParent ? parentFallbacks.movie : leafBuckets.movie;
+                    const prio = /动作|動作/.test(name) ? 10 : (/剧情|劇情/.test(name) ? 9 : (/喜剧|喜劇/.test(name) ? 8 : (/科幻/.test(name) ? 7 : (/爱情|愛情/.test(name) ? 6 : 5))));
+                    target.push({ id, name, priority: prio });
                 }
             }
+
+            const finalize = (leafArr, fallbackArr) => {
+                const chosen = leafArr.length > 0 ? leafArr : fallbackArr;
+                return chosen.sort((a, b) => b.priority - a.priority).map(x => x.id);
+            };
+
+            const buckets = {
+                movie: finalize(leafBuckets.movie, parentFallbacks.movie),
+                series: finalize(leafBuckets.series, parentFallbacks.series),
+                anime: finalize(leafBuckets.anime, parentFallbacks.anime),
+                documentary: finalize(leafBuckets.documentary, parentFallbacks.documentary)
+            };
+
             sourceCategoryCache.set(source.code, buckets);
             return buckets;
         } catch (e) {
@@ -423,21 +477,44 @@
 
         const results = await Promise.all(sources.map(async (src) => {
             try {
-                let typeParam = '';
-                if (mediaType !== 'all') {
-                    const cats = await getSourceCategories(src);
-                    const bucket = cats[mediaType] || [];
-                    if (bucket.length > 0) {
-                        typeParam = `&t=${bucket[0]}`;
-                    }
+                if (mediaType === 'all') {
+                    const url = `${src.api}/api.php/provide/vod/?ac=videolist&pg=${page}`;
+                    const data = await httpGetJson(url, {}, 12);
+                    const list = Array.isArray(data.list) ? data.list : [];
+                    return list
+                        .map(raw => normalizeVodItem(raw, src))
+                        .filter(item => !isAdultItem(item));
                 }
-                const url = `${src.api}/api.php/provide/vod/?ac=videolist&pg=${page}${typeParam}`;
-                const data = await httpGetJson(url, {}, 12);
-                const list = Array.isArray(data.list) ? data.list : [];
-                return list
-                    .map(raw => normalizeVodItem(raw, src))
-                    .filter(item => !isAdultItem(item))
-                    .filter(item => mediaType === 'all' || item.media_type === mediaType);
+
+                const cats = await getSourceCategories(src);
+                const bucket = cats[mediaType] || [];
+                // Query top leaf child categories in parallel (e.g., 5 movie genres, 5 series regions, 3 anime subcats)
+                const maxCats = mediaType === 'movie' ? 5 : (mediaType === 'series' ? 5 : (mediaType === 'anime' ? 3 : 2));
+                const targetIds = bucket.slice(0, maxCats);
+
+                if (targetIds.length === 0) {
+                    const url = `${src.api}/api.php/provide/vod/?ac=videolist&pg=${page}`;
+                    const data = await httpGetJson(url, {}, 12);
+                    const list = Array.isArray(data.list) ? data.list : [];
+                    return list
+                        .map(raw => normalizeVodItem(raw, src))
+                        .filter(item => !isAdultItem(item) && item.media_type === mediaType);
+                }
+
+                const catLists = await Promise.all(targetIds.map(async (catId) => {
+                    try {
+                        const url = `${src.api}/api.php/provide/vod/?ac=videolist&pg=${page}&t=${catId}`;
+                        const data = await httpGetJson(url, {}, 12);
+                        const list = Array.isArray(data.list) ? data.list : [];
+                        return list
+                            .map(raw => normalizeVodItem(raw, src))
+                            .filter(item => !isAdultItem(item) && item.media_type === mediaType);
+                    } catch (_) {
+                        return [];
+                    }
+                }));
+
+                return catLists.flat();
             } catch (e) {
                 console.warn(`[VantvData] fetchVodFeed failed for ${src.code}:`, e.message);
                 return [];
@@ -678,6 +755,7 @@
         GENRE_LIST,
         YEAR_OPTIONS,
         MY_LIST_STORAGE_KEY,
+        clearAllCaches,
         httpGetJson,
         getActiveVodSources,
         fetchVodFeed,
