@@ -3,6 +3,46 @@
     {
       "source": "/proxy/:path*",
       "destination": "/api/proxy/:path*"
+    },
+    {
+      "source": "/movies",
+      "destination": "/public/index.html"
+    },
+    {
+      "source": "/series",
+      "destination": "/public/index.html"
+    },
+    {
+      "source": "/anime",
+      "destination": "/public/index.html"
+    },
+    {
+      "source": "/documentary",
+      "destination": "/public/index.html"
+    },
+    {
+      "source": "/country",
+      "destination": "/public/index.html"
+    },
+    {
+      "source": "/country/:slug*",
+      "destination": "/public/index.html"
+    },
+    {
+      "source": "/ranking",
+      "destination": "/public/index.html"
+    },
+    {
+      "source": "/mylist",
+      "destination": "/public/index.html"
+    },
+    {
+      "source": "/search",
+      "destination": "/public/index.html"
+    },
+    {
+      "source": "/settings",
+      "destination": "/public/index.html"
     }
   ]
 }

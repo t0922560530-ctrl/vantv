@@ -66,6 +66,10 @@ async function exportConfig() {
     if (viewingHistory) {
         items['viewingHistory'] = viewingHistory;
     }
+    const myList = localStorage.getItem('vantv_my_list');
+    if (myList) {
+        items['vantv_my_list'] = myList;
+    }
     // SEARCH_HISTORY_KEY is assumed to be global or defined elsewhere
     const searchHistory = localStorage.getItem(SEARCH_HISTORY_KEY); 
     if (searchHistory) {

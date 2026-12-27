@@ -1,491 +1,302 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="zh-Hant">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>vantv - 免费在线视频搜索与观看平台</title>
-    <meta name="description" content="vantv是一个免费的在线视频搜索平台，无广告、安全，提供来自多个视频源的内容搜索与观看服务，无需注册即可使用。">
-    <meta name="keywords" content="在线视频,免费视频,视频搜索,电影,电视剧,vantv">
-    <meta name="author" content="vantv">
+    <title>VANTV — 沉浸式影視串流平台</title>
+    <meta name="description" content="VANTV 高質感深色系影視串流平台，提供最新上架電影、電視劇、動漫、紀錄片、國家地區探索與精準搜尋。">
+    <meta name="keywords" content="VANTV,線上電影,電視劇,動漫,紀錄片,影視搜尋">
+    <meta name="theme-color" content="#070b14">
+    <meta property="og:title" content="VANTV — 沉浸式影視串流平台">
+    <meta property="og:description" content="首頁展示、分類探索、精準找片，完整支援桌面、平板與手機。">
+    <meta property="og:type" content="website">
 
-    <!-- Favicon -->
     <link rel="icon" href="./image/retrotv_5520.png">
     <link rel="apple-touch-icon" href="./image/retrotv_5520.png">
     <link rel="manifest" href="manifest.json">
-    
+
     <script src="libs/tailwindcss.min.js"></script>
     <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="css/vantv2.css">
+    <script>
+        window.VANTV2_ENABLED = true;
+    </script>
 </head>
-<body class="page-bg text-white flex flex-col min-h-screen">
-    <!-- Main Content Area -->
-    <main class="flex-grow pb-16"> <!-- pb-16 to make space for fixed bottom nav -->
-        <!-- Tab Content: Home -->
-        <div id="page-home" class="page-content hidden container mx-auto px-4">
-            <!-- 网站标志和口号 -->
-            <header class="text-center mb-6 pt-12"> <!-- Increased bottom margin & Added top padding -->
-                <div class="flex justify-center items-center mb-2"> <!-- Reduced bottom margin -->
-                    <a href="#" onclick="navigateToTab('home'); return false;" class="flex items-center">
-                        <svg class="w-8 h-8 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"> <!-- Slightly smaller logo -->
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
-                        </svg>
-                        <h1 class="text-4xl font-bold gradient-text">vantv</h1> <!-- Slightly smaller title -->
-                    </a>
-                </div>
-                <!-- Slogan removed for a cleaner mobile home screen, or can be placed elsewhere if desired -->
-                <!-- <p class="text-gray-400 mb-8">自由观影，畅享精彩</p> -->
-            </header>
+<body class="vantv2-body text-slate-100 flex flex-col min-h-screen">
 
-            <!-- New Home Screen Content Area for Carousels -->
-            <div id="home-content-area" class="space-y-8">
-                <!-- Example Carousel Row (to be dynamically populated) -->
-                <!--
-                <section class="carousel-section">
-                    <div class="flex justify-between items-center mb-3 px-1">
-                        <h2 class="text-xl font-semibold text-white">热门电影</h2>
-                        <button class="text-sm text-pink-400 hover:text-pink-300">查看全部 &rarr;</button>
-                    </div>
-                    <div class="carousel-container overflow-x-auto pb-2">
-                        <div class="carousel-track flex space-x-3">
-                            <!- Carousel items (cards) will be injected here by douban.js ->
-                        </div>
-                    </div>
-                </section>
-                -->
-                <!-- More carousel sections will be added here by douban.js -->
-                 <!-- Tags - Placed once at the top of home content -->
-                <div class="mb-6">
-                    <!-- Movie/TV Toggle Removed -->
-                    <div class="overflow-x-auto pb-2">
-                        <div id="douban-tags" class="flex space-x-2 min-w-max justify-center">
-                            <!-- Douban tags will be rendered here by douban_ui.js -->
-                        </div>
-                    </div>
-                </div>
+    <!-- 1. 頂部導覽列（桌面主選單 + 手機精簡頂部欄） -->
+    <header class="v2-topbar" id="v2Topbar">
+        <div class="v2-topbar-inner">
+            <!-- Brand Logo -->
+            <a class="v2-logo" onclick="VantvApp.navigate('home'); return false;" href="#/">
+                <span class="v2-logo-mark">V</span>
+                <span class="v2-logo-text">VANTV</span>
+            </a>
 
-                <!-- Container for Douban results (which will be styled as carousels) -->
-                <!-- This div will be populated by douban.js with sections and carousels -->
-                <div id="douban-recommendations-container">
-                    <!-- This is where douban.js will inject rows like "豆瓣热门", "最新电影" etc. -->
-                    <!-- Each row will contain a title and a div for cards (e.g., #douban-results-hot, #douban-results-latest) -->
-                </div>
+            <!-- Desktop Unified Main Menu (9 items) -->
+            <nav class="v2-desktop-nav" aria-label="主選單">
+                <button type="button" data-v2-nav="home" class="v2-nav-link active" onclick="VantvApp.navigate('home')">首頁</button>
+                <button type="button" data-v2-nav="movies" class="v2-nav-link" onclick="VantvApp.navigate('movies')">電影</button>
+                <button type="button" data-v2-nav="series" class="v2-nav-link" onclick="VantvApp.navigate('series')">電視劇</button>
+                <button type="button" data-v2-nav="anime" class="v2-nav-link" onclick="VantvApp.navigate('anime')">動漫</button>
+                <button type="button" data-v2-nav="documentary" class="v2-nav-link" onclick="VantvApp.navigate('documentary')">紀錄片</button>
+                <button type="button" data-v2-nav="country" class="v2-nav-link" onclick="VantvApp.navigate('country')">國家地區</button>
+                <button type="button" data-v2-nav="ranking" class="v2-nav-link" onclick="VantvApp.navigate('ranking')">排行榜</button>
+                <button type="button" data-v2-nav="mylist" class="v2-nav-link" onclick="VantvApp.navigate('mylist')">我的片單</button>
+                <button type="button" data-v2-nav="search" class="v2-nav-link" onclick="VantvApp.navigate('search')">搜尋</button>
+            </nav>
 
-                <!-- Removed the new filter section from homepage -->
-
-            </div>
-        </div>
-
-        <!-- Tab Content: Search -->
-        <div id="page-search" class="page-content hidden container mx-auto px-4 py-8">
-            <div id="searchArea" class="flex flex-col items-center">
-                <div class="w-full max-w-2xl">
-                    <div class="flex items-stretch mb-3 h-14 shadow-lg rounded-lg overflow-hidden">
-                        <!-- 搜索输入 -->
-                        <input type="text" 
-                               id="searchInput" 
-                               class="flex-1 bg-[#111] border-y border-l border-[#333] text-white px-6 py-0 focus:outline-none transition-colors rounded-l-lg" 
-                               placeholder="搜索片名或年份（如 2026、2025）..." 
-                               autocomplete="off"
-                               aria-label="视频搜索框">
-                        <!-- 搜索按钮 -->
-                        <button onclick="search()" 
-                                class="w-20 sm:w-24 flex items-center justify-center bg-white text-black font-medium hover:bg-gray-200 transition-colors rounded-r-lg" 
-                                aria-label="搜索按钮">
-                            搜索
-                        </button>
-                    </div>
-
-                    <!-- 按年份快速搜索 -->
-                    <div class="mt-2 flex flex-wrap items-center gap-1.5" aria-label="按年份快速搜索">
-                        <span class="text-xs text-gray-400 mr-1">按年份:</span>
-                        <button type="button" onclick="quickSearchByYear('2026')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2026</button>
-                        <button type="button" onclick="quickSearchByYear('2025')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2025</button>
-                        <button type="button" onclick="quickSearchByYear('2024')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2024</button>
-                        <button type="button" onclick="quickSearchByYear('2023')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2023</button>
-                        <button type="button" onclick="quickSearchByYear('2022')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2022</button>
-                        <button type="button" onclick="quickSearchByYear('2021')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2021</button>
-                        <button type="button" onclick="quickSearchByYear('2020')" class="px-2.5 py-1 text-xs rounded-md bg-[#1f1f26] hover:bg-pink-600 text-gray-300 hover:text-white border border-[#333] transition-colors">2020</button>
-                    </div>
-                    
-                    <!-- 添加最近搜索记录部分 -->
-                    <div id="recentSearches" class="mt-4 flex flex-wrap gap-2" aria-label="最近搜索记录">
-                        <!-- 这里会动态插入最近的搜索记录 -->
-                    </div>
-                </div>
-            </div>
-
-             <!-- 搜索结果：初始隐藏 -->
-            <div id="resultsArea" class="w-full hidden mt-6">
-                <div class="mx-auto max-w-7xl px-2"> <!-- 添加最大宽度限制并居中 -->
-                    <!-- 排序与年份筛选栏 -->
-                    <div id="searchFilterBar" class="mb-4 p-3 bg-[#151519] border border-[#2a2a32] rounded-lg space-y-2.5">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <span class="text-xs text-gray-400">排序:</span>
-                                <button type="button" data-search-sort="latest" onclick="setSearchSortMode('latest')" class="px-3 py-1 text-xs font-medium rounded-md bg-pink-600 text-white border border-pink-500 transition-colors">最新排序</button>
-                                <button type="button" data-search-sort="hot" onclick="setSearchSortMode('hot')" class="px-3 py-1 text-xs font-medium rounded-md bg-[#222] text-gray-300 border border-[#333] hover:bg-[#333] transition-colors">热门排序</button>
-                                <button type="button" data-search-sort="default" onclick="setSearchSortMode('default')" class="px-3 py-1 text-xs font-medium rounded-md bg-[#222] text-gray-300 border border-[#333] hover:bg-[#333] transition-colors">默认排序</button>
-                            </div>
-                            <div class="text-sm text-gray-400">
-                                <span id="searchResultsCount">0</span> 个结果
-                            </div>
-                        </div>
-                        <div id="searchYearFilterRow" class="flex flex-wrap items-center gap-1.5">
-                            <span class="text-xs text-gray-400 mr-1">年份筛选:</span>
-                            <div id="searchYearButtons" class="flex flex-wrap gap-1.5"></div>
-                        </div>
-                    </div>
-                    <!-- 修改网格布局以适应大一些的横向卡片 -->
-                    <div id="results" class="grid gap-4">
-                        <!-- 结果将在这里动态生成 -->
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Tab Content: Filter -->
-        <div id="page-filter" class="page-content hidden container mx-auto px-4 py-8">
-            <h3 class="text-xl font-semibold text-white mb-4 text-center gradient-text">豆瓣影视筛选</h3>
-            <!-- Container for Douban filter controls -->
-            <div id="douban-filter-controls-area" class="w-full max-w-4xl mx-auto mb-6">
-                <!-- Douban filter buttons will be rendered here by initDoubanFilterControls -->
-            </div>
-            <!-- Container for Douban filter results -->
-            <div id="douban-filter-results-area" class="w-full">
-                <div class="mx-auto max-w-7xl px-2">
-                    <div class="flex justify-end items-center mb-4">
-                        <div class="text-sm text-gray-400">
-                            <span id="doubanFilterResultsCount">0</span> 个结果
-                        </div>
-                    </div>
-                    <div id="douban-filter-items-grid" class="grid gap-4">
-                        <!-- Douban filter results (cards) will be rendered here -->
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Tab Content: History -->
-        <div id="page-history" class="page-content hidden container mx-auto px-4 py-8">
-            <div class="flex justify-between items-center mb-6">
-                <h3 class="text-2xl font-bold gradient-text">观看历史</h3>
-                <button onclick="clearViewingHistory()" class="px-4 py-2 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg">
-                    清空历史记录
+            <!-- Right Action Icons -->
+            <div class="v2-topbar-actions">
+                <button type="button" data-v2-nav="search" class="v2-icon-btn" title="搜尋" aria-label="搜尋" onclick="VantvApp.navigate('search')">
+                    <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                </button>
+                <button type="button" data-v2-nav="mylist" class="v2-icon-btn" title="我的片單與歷史" aria-label="我的片單" onclick="VantvApp.navigate('mylist')">
+                    <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
+                    </svg>
+                </button>
+                <button type="button" data-v2-nav="settings" class="v2-icon-btn" title="設定與片源管理" aria-label="設定" onclick="VantvApp.navigate('settings')">
+                    <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    </svg>
+                </button>
+                <button type="button" class="v2-icon-btn lg:hidden" title="更多分類" aria-label="更多分類" onclick="VantvApp.toggleMobileMenu()">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/>
+                    </svg>
                 </button>
             </div>
-            <div id="historyList" class="pb-4">
-                <!-- 历史记录将在这里动态显示 -->
-                <div class="text-center text-gray-500 py-8">暂无观看记录</div>
-            </div>
         </div>
+    </header>
 
-        <!-- Tab Content: Settings -->
-        <div id="page-settings" class="page-content hidden container mx-auto px-4 py-8">
-            <div class="flex justify-between items-center mb-6">
-                <h3 class="text-2xl font-bold gradient-text">设置</h3>
+    <!-- 手機版展開分類選單（提供動漫、紀錄片、國家地區、排行榜、歷史、設定入口） -->
+    <div id="v2MobileMenuPanel" class="v2-mobile-menu-panel hidden">
+        <div class="v2-mobile-menu-grid">
+            <button type="button" data-v2-nav="anime" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('anime')">動漫專區</button>
+            <button type="button" data-v2-nav="documentary" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('documentary')">紀錄片</button>
+            <button type="button" data-v2-nav="country" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('country')">國家地區</button>
+            <button type="button" data-v2-nav="ranking" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('ranking')">排行榜</button>
+            <button type="button" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('mylist', 'history')">觀看歷史</button>
+            <button type="button" data-v2-nav="settings" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('settings')">系統設定</button>
+        </div>
+    </div>
+
+    <!-- 主內容區 -->
+    <main class="v2-main flex-grow">
+        <!-- VANTV 2.0 動態視圖容器（首頁、電影、電視劇、動漫、紀錄片、國家地區、排行榜、我的片單、搜尋） -->
+        <div id="v2AppRoot"></div>
+
+        <!-- 完整保留現有設定頁（資料源、自訂API、過濾開關、配置匯入匯出、清除快取） -->
+        <div id="page-settings" class="page-content hidden v2-container py-8">
+            <div class="flex justify-between items-center mb-6 max-w-2xl mx-auto">
+                <h1 class="v2-section-title" style="font-size:22px;">系統設定與片源管理</h1>
+                <button type="button" class="v2-tab" onclick="VantvApp.navigate('home')">← 返回首頁</button>
             </div>
             <div class="space-y-5 max-w-2xl mx-auto">
-                 <!-- 数据源设置区域 -->
-                <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                    <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">数据源设置</label>
-                    
-                    <!-- 批量操作按钮 -->
-                    <div class="flex space-x-2 mb-3">
-                        <button onclick="selectAllAPIs(true)" class="px-2 py-1 bg-[#333] hover:bg-[#444] text-white text-xs rounded">全选</button>
-                        <button onclick="selectAllAPIs(false)" class="px-2 py-1 bg-[#333] hover:bg-[#444] text-white text-xs rounded">全不选</button>
-                        <button onclick="selectAllAPIs(true, true)" class="px-2 py-1 bg-[#333] hover:bg-[#444] text-white text-xs rounded">全选普通资源</button>
+                <!-- 資料源設定 -->
+                <div class="p-4 bg-[#0d1526] border border-slate-700/50 rounded-xl">
+                    <label class="block text-sm font-semibold text-slate-200 mb-3 border-b border-slate-800 pb-2">影片來源設定</label>
+                    <div class="flex flex-wrap gap-2 mb-3">
+                        <button onclick="selectAllAPIs(true)" class="v2-tab" style="padding:4px 10px;font-size:12px;">全選</button>
+                        <button onclick="selectAllAPIs(false)" class="v2-tab" style="padding:4px 10px;font-size:12px;">全不選</button>
+                        <button onclick="selectAllAPIs(true, true)" class="v2-tab" style="padding:4px 10px;font-size:12px;">全選一般片源</button>
                     </div>
-                    
-                    <!-- API选择区域 - 使用滚动区域 -->
-                    <div class="max-h-40 overflow-y-auto bg-[#191919] p-2 rounded-lg mb-3">
-                        <div id="apiCheckboxes">
-                            <!-- 这里将动态插入API复选框 -->
-                        </div>
+                    <div class="max-h-48 overflow-y-auto bg-[#070b14] p-3 rounded-lg border border-slate-800 mb-3">
+                        <div id="apiCheckboxes"></div>
                     </div>
-                    
-                    <!-- API信息显示 -->
-                    <div class="text-xs text-gray-500 flex justify-between items-center">
-                        <span>已选API数量：<span id="selectedApiCount" class="text-white">0</span></span>
+                    <div class="text-xs text-slate-400 flex justify-between items-center">
+                        <span>已選片源數量：<span id="selectedApiCount" class="text-white font-semibold">0</span></span>
                         <span id="siteStatus" class="ml-2"></span>
                     </div>
                 </div>
 
-                <!-- 自定义API管理区域 -->
-                <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                    <div class="flex justify-between items-center mb-2">
-                        <label class="block text-sm font-medium text-gray-400 border-b border-[#333] w-full pb-1">自定义API</label>
-                        <button onclick="showAddCustomApiForm()" class="bg-[#333] hover:bg-[#444] text-white w-6 h-6 rounded-full text-center leading-none text-lg ml-1">+</button>
+                <!-- 自訂 API 管理 -->
+                <div class="p-4 bg-[#0d1526] border border-slate-700/50 rounded-xl">
+                    <div class="flex justify-between items-center mb-3 border-b border-slate-800 pb-2">
+                        <label class="block text-sm font-semibold text-slate-200">自訂 API 片源</label>
+                        <button onclick="showAddCustomApiForm()" class="v2-tab" style="padding:2px 10px;font-size:14px;">+</button>
                     </div>
-                    <div id="customApisList" class="max-h-32 overflow-y-auto mb-2">
-                        <!-- 自定义API将显示在这里 -->
-                    </div>
-                    
-                    <!-- 添加自定义API表单 (默认隐藏) -->
-                    <div id="addCustomApiForm" class="hidden mt-2 p-2 bg-[#191919] rounded-lg">
-                        <input type="text" id="customApiName" placeholder="API名称" class="w-full bg-[#222] border border-[#333] text-white px-2 py-1 rounded mb-2" autocomplete="off">
-                        <input type="text" id="customApiUrl" placeholder="https://abc.com" class="w-full bg-[#222] border border-[#333] text-white px-2 py-1 rounded mb-2" autocomplete="off">
-                        <!-- 新增 detail 地址输入框 -->
-                        <input type="text" id="customApiDetail" placeholder="detail地址（可选）" class="w-full bg-[#222] border border-[#333] text-white px-2 py-1 rounded mb-2" autocomplete="off">
-                        <!-- 添加成人内容切换 -->
-                        <div class="flex items-center mb-2">
-                            <input type="checkbox" id="customApiIsAdult" class="form-checkbox h-4 w-4 text-pink-500 bg-[#222] border border-[#333]">
-                            <label for="customApiIsAdult" class="ml-2 text-xs text-pink-400">黄色资源站</label>
+                    <div id="customApisList" class="max-h-36 overflow-y-auto mb-2"></div>
+                    <div id="addCustomApiForm" class="hidden mt-3 p-3 bg-[#070b14] border border-slate-800 rounded-lg space-y-2">
+                        <input type="text" id="customApiName" placeholder="API 名稱" class="v2-input w-full" autocomplete="off">
+                        <input type="text" id="customApiUrl" placeholder="https://example.com" class="v2-input w-full" autocomplete="off">
+                        <input type="text" id="customApiDetail" placeholder="detail 網址（選填）" class="v2-input w-full" autocomplete="off">
+                        <div class="flex items-center">
+                            <input type="checkbox" id="customApiIsAdult" class="h-4 w-4">
+                            <label for="customApiIsAdult" class="ml-2 text-xs text-slate-400">成人資源站</label>
                         </div>
-                        <div class="flex space-x-2">
-                            <button onclick="addCustomApi()" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-xs">添加</button>
-                            <button onclick="cancelAddCustomApi()" class="bg-[#444] hover:bg-[#555] text-white px-3 py-1 rounded text-xs">取消</button>
+                        <div class="flex gap-2">
+                            <button onclick="addCustomApi()" class="v2-btn-primary" style="padding:6px 14px;font-size:12px;">新增</button>
+                            <button onclick="cancelAddCustomApi()" class="v2-btn-secondary" style="padding:6px 14px;font-size:12px;">取消</button>
                         </div>
                     </div>
                 </div>
-                
-                <!-- 内容过滤设置区域 -->
-                <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                    <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">功能开关</label>
-                    
-                    <!-- 黄色内容过滤开关 -->
-                    <div class="flex flex-col mb-3 pb-3 border-b border-[#222] relative">
-                        <div class="flex items-center justify-between">
-                            <div>
-                                <label class="text-sm font-medium text-gray-400">黄色内容过滤</label>
-                                <p class="text-xs text-gray-500 mt-1 filter-description">过滤"伦理片"等黄色内容</p>
-                            </div>
-                            <div class="relative inline-block w-12 align-middle select-none">
-                                <input type="checkbox" id="yellowFilterToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
-                                <div class="toggle-bg bg-[#333] w-12 h-6 rounded-full transition-colors duration-300 ease-in-out"></div>
-                                <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300 ease-in-out"></div>
-                            </div>
-                        </div>
-                        <!-- 警告提示将在这里动态插入 -->
-                    </div>
-                    
-                    <!-- 广告过滤开关 -->
-                    <div class="flex items-center justify-between mb-3 pb-3 border-b border-[#222]">
+
+                <!-- 功能開關 -->
+                <div class="p-4 bg-[#0d1526] border border-slate-700/50 rounded-xl space-y-4">
+                    <label class="block text-sm font-semibold text-slate-200 border-b border-slate-800 pb-2">播放與內容設定</label>
+
+                    <div class="flex items-center justify-between">
                         <div>
-                            <label class="text-sm font-medium text-gray-400">分片广告过滤</label>
-                            <p class="text-xs text-gray-500 mt-1">关闭可减少旧版浏览器卡顿</p>
+                            <label class="text-sm font-medium text-slate-200">成人內容過濾</label>
+                            <p class="text-xs text-slate-400 mt-0.5 filter-description">過濾倫理片等成人內容</p>
+                        </div>
+                        <div class="relative inline-block w-12 align-middle select-none">
+                            <input type="checkbox" id="yellowFilterToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
+                            <div class="toggle-bg bg-slate-700 w-12 h-6 rounded-full transition-colors duration-300"></div>
+                            <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300"></div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between pt-3 border-t border-slate-800">
+                        <div>
+                            <label class="text-sm font-medium text-slate-200">分片廣告過濾</label>
+                            <p class="text-xs text-slate-400 mt-0.5">播放 HLS 串流時過濾插播廣告標記</p>
                         </div>
                         <div class="relative inline-block w-12 align-middle select-none">
                             <input type="checkbox" id="adFilterToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
-                            <div class="toggle-bg bg-[#333] w-12 h-6 rounded-full transition-colors duration-300 ease-in-out"></div>
-                            <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300 ease-in-out"></div>
+                            <div class="toggle-bg bg-slate-700 w-12 h-6 rounded-full transition-colors duration-300"></div>
+                            <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300"></div>
                         </div>
                     </div>
-                    
-                    <!-- 豆瓣热门开关 -->
-                    <div class="flex items-center justify-between">
+
+                    <div class="flex items-center justify-between pt-3 border-t border-slate-800">
                         <div>
-                            <label class="text-sm font-medium text-gray-400">豆瓣热门推荐</label>
-                            <p class="text-xs text-gray-500 mt-1">首页显示豆瓣热门影视内容</p>
+                            <label class="text-sm font-medium text-slate-200">豆瓣推薦資料輔助</label>
+                            <p class="text-xs text-slate-400 mt-0.5">提供排行榜與國家篩選高分榜單</p>
                         </div>
                         <div class="relative inline-block w-12 align-middle select-none">
                             <input type="checkbox" id="doubanToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
-                                <div class="toggle-bg bg-[#333] w-12 h-6 rounded-full transition-colors duration-300 ease-in-out"></div>
-                                <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300 ease-in-out"></div>
-                            </div>
+                            <div class="toggle-bg bg-slate-700 w-12 h-6 rounded-full transition-colors duration-300"></div>
+                            <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300"></div>
                         </div>
                     </div>
 
-                    <!-- Douban API Mode Switch -->
-                    <div class="flex items-center justify-between pt-3 border-t border-[#222] mt-3">
+                    <div class="flex items-center justify-between pt-3 border-t border-slate-800">
                         <div>
-                            <label for="doubanApiModeToggle" class="text-sm font-medium text-gray-400">豆瓣API模式</label>
-                            <p class="text-xs text-gray-500 mt-1">选择使用全部豆瓣接口或仅旧接口</p>
+                            <label for="doubanApiModeToggle" class="text-sm font-medium text-slate-200">豆瓣進階 API 模式</label>
+                            <p class="text-xs text-slate-400 mt-0.5">啟用新版篩選介面</p>
                         </div>
                         <div class="relative inline-block w-12 align-middle select-none">
                             <input type="checkbox" id="doubanApiModeToggle" name="doubanApiModeToggle" class="opacity-0 absolute w-full h-full cursor-pointer z-10">
-                            <div class="toggle-bg bg-[#333] w-12 h-6 rounded-full transition-colors duration-300 ease-in-out"></div>
-                            <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300 ease-in-out"></div>
+                            <div class="toggle-bg bg-slate-700 w-12 h-6 rounded-full transition-colors duration-300"></div>
+                            <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300"></div>
                         </div>
                     </div>
                 </div>
 
-                <!-- 一般功能区域 -->
-                <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
-                    <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">一般功能</label>
-                    <button onclick="importConfig()" class="px-4 py-2 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg mb-2">导入配置</button>
-                    <button onclick="exportConfig()" class="px-4 py-2 mb-2 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg">导出配置</button>
-                    <button onclick="clearLocalStorage()" class="px-4 py-2 w-full bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:from-indigo-600 hover:via-purple-600 hover:to-pink-600 text-white rounded-lg text-sm transition-all duration-300 shadow-md hover:shadow-lg">清除Cookie</button>
+                <!-- 備份與資料管理 -->
+                <div class="p-4 bg-[#0d1526] border border-slate-700/50 rounded-xl space-y-2.5">
+                    <label class="block text-sm font-semibold text-slate-200 border-b border-slate-800 pb-2">備份與資料管理</label>
+                    <button onclick="importConfig()" class="v2-btn-secondary w-full justify-center">匯入設定與片單</button>
+                    <button onclick="exportConfig()" class="v2-btn-primary w-full justify-center">匯出設定與片單（下載 JSON）</button>
+                    <button onclick="clearLocalStorage()" class="v2-btn-secondary w-full justify-center text-red-300 border-red-900/50">清除本機快取與資料</button>
                 </div>
-            </div>
-        </div>
-
-        <!-- Tab Content: Category View (for infinite scroll) -->
-        <div id="page-category-view" class="page-content hidden container mx-auto px-4 py-8">
-            <div class="flex items-center mb-6">
-                <button onclick="navigateToTab(sessionStorage.getItem('previousTab') || 'home')" class="text-pink-400 hover:text-pink-300 mr-4">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-                    </svg>
-                </button>
-                <h2 id="category-view-title" class="text-2xl font-bold gradient-text">Category Name</h2>
-            </div>
-            <div id="category-items-grid" class="grid gap-4">
-                <!-- Category items will be loaded here -->
-            </div>
-            <div id="category-loading-spinner" class="text-center py-8 hidden">
-                <div class="w-8 h-8 border-4 border-pink-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
-                <p class="text-gray-400 mt-2">加载更多...</p>
             </div>
         </div>
     </main>
 
-    <!-- Bottom Navigation Bar -->
-    <nav id="bottomNav" class="fixed bottom-0 left-0 right-0 bg-[#111] border-t border-[#333] flex justify-around items-center h-16 z-50">
-        <button data-page="home" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2 active">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>
-            <span class="text-xs">首页</span>
+    <!-- 手機版底部導覽列（保留：首頁、電影、電視劇、搜尋、我的片單） -->
+    <nav id="bottomNav" class="v2-bottom-nav" aria-label="行動版導覽列">
+        <button type="button" data-v2-nav="home" class="v2-bottom-nav-item active" onclick="VantvApp.navigate('home')">
+            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+            </svg>
+            <span>首頁</span>
         </button>
-        <button data-page="search" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-            <span class="text-xs">搜索</span>
+        <button type="button" data-v2-nav="movies" class="v2-bottom-nav-item" onclick="VantvApp.navigate('movies')">
+            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z"/>
+            </svg>
+            <span>電影</span>
         </button>
-        <button data-page="filter" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
-            <span class="text-xs">筛选</span>
+        <button type="button" data-v2-nav="series" class="v2-bottom-nav-item" onclick="VantvApp.navigate('series')">
+            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+            </svg>
+            <span>電視劇</span>
         </button>
-        <button data-page="history" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-            <span class="text-xs">历史</span>
+        <button type="button" data-v2-nav="search" class="v2-bottom-nav-item" onclick="VantvApp.navigate('search')">
+            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+            <span>搜尋</span>
         </button>
-        <button data-page="settings" class="nav-item flex flex-col items-center justify-center text-gray-400 hover:text-white transition-colors p-2">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
-            <span class="text-xs">设置</span>
+        <button type="button" data-v2-nav="mylist" class="v2-bottom-nav-item" onclick="VantvApp.navigate('mylist')">
+            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
+            </svg>
+            <span>我的片單</span>
         </button>
     </nav>
 
-    <!-- 页脚区域 (Removed, as bottom nav takes its place for primary navigation) -->
-    <!-- <footer class="footer mt-8 py-6 border-t border-[#333] bg-[#0a0a0a]">
-        <div class="container mx-auto px-4">
-            <div class="flex flex-col md:flex-row justify-between items-center">
-                <div class="mb-4 md:mb-0">
-                    <div class="flex items-center justify-center md:justify-start">
-                        <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
-                        </svg>
-                        <span class="gradient-text font-bold">LibreTV</span>
-                    </div>
-                    <p class="text-gray-500 text-sm mt-2 text-center md:text-left">© 2025 LibreTV - 自由观影，畅享精彩</p>
-                </div>
-                
-                <div class="text-center md:text-right">
-                    <p class="text-gray-500 text-sm max-w-md">
-                        免责声明：本站仅为视频搜索工具，不存储、上传或分发任何视频内容。
-                        所有视频均来自第三方API接口。如有侵权，请联系相关内容提供方。
-                    </p>
-                    <div class="mt-2 flex justify-center md:justify-end space-x-4">
-                        <a href="about.html" class="text-gray-400 hover:text-white text-sm transition-colors">关于我们</a>
-                        <a href="privacy.html" class="text-gray-400 hover:text-white text-sm transition-colors">隐私政策</a>
-                        <a href="https://www.unicef.org/zh" target="_blank" rel="noopener" class="text-blue-400 hover:text-blue-300 text-sm transition-colors">捐赠</a>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </footer>
-
-    <!-- 详情模态框 -->
-    <div id="modal" class="fixed inset-0 bg-black/95 hidden flex items-center justify-center transition-opacity duration-300 z-40">
-        <div class="bg-[#111] p-8 rounded-lg w-11/12 max-w-4xl border border-[#333] max-h-[90vh] flex flex-col">
-            <div class="flex justify-between items-center mb-6 flex-none">
-                <h2 id="modalTitle" class="text-2xl font-bold gradient-text break-words pr-4 max-w-[80%]"></h2>
-                <button onclick="closeModal()" class="text-gray-400 hover:text-white text-2xl transition-colors flex-shrink-0">&times;</button>
+    <!-- 詳情與選集彈窗（完整保留現有播放、批次複製與劇集下載功能） -->
+    <div id="modal" class="fixed inset-0 bg-black/85 backdrop-blur-sm hidden flex items-center justify-center transition-opacity duration-300 z-[70]">
+        <div class="bg-[#0b1222] p-5 sm:p-7 rounded-2xl w-11/12 max-w-4xl border border-slate-700/70 max-h-[90vh] flex flex-col shadow-2xl">
+            <div class="flex justify-between items-center mb-4 flex-none">
+                <h2 id="modalTitle" class="text-xl sm:text-2xl font-bold text-white break-words pr-4 max-w-[85%]"></h2>
+                <button onclick="closeModal()" class="v2-icon-btn flex-shrink-0" aria-label="關閉">&times;</button>
             </div>
             <div id="modalContent" class="overflow-auto flex-1 min-h-0">
-                <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2">
-                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2"></div>
             </div>
         </div>
     </div>
 
-    <!-- 自定义标签输入模态框 -->
-    <div id="customTagModal" class="fixed inset-0 bg-black/90 hidden items-center justify-center z-50 transition-opacity duration-300">
-        <div class="bg-[#1a1a1a] p-6 rounded-lg shadow-xl w-11/12 max-w-sm border border-[#333]">
-            <h3 class="text-lg font-semibold text-white mb-4">添加自定义标签</h3>
-            <input type="text" id="customTagInput" class="w-full bg-[#222] border border-[#444] text-white px-3 py-2 rounded mb-4 focus:outline-none focus:border-pink-500" placeholder="请输入标签名称...">
-            <div class="flex justify-end space-x-3">
-                <button id="cancelCustomTagBtn" class="px-4 py-2 bg-[#333] hover:bg-[#444] text-gray-300 rounded text-sm transition-colors">取消</button>
-                <button id="confirmCustomTagBtn" class="px-4 py-2 bg-pink-600 hover:bg-pink-700 text-white rounded text-sm transition-colors">确认</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 密码验证弹窗 -->
-    <div id="passwordModal" class="fixed inset-0 bg-black/95 hidden items-center justify-center z-[65] transition-opacity duration-300">
-        <div class="bg-[#111] p-8 rounded-lg w-11/12 max-w-md border border-[#333] max-h-[90vh] flex flex-col">
+    <!-- 密碼驗證彈窗（保留原有存取保護功能） -->
+    <div id="passwordModal" class="fixed inset-0 bg-black/95 hidden items-center justify-center z-[80] transition-opacity duration-300">
+        <div class="bg-[#0d1526] p-8 rounded-2xl w-11/12 max-w-md border border-slate-700/70 max-h-[90vh] flex flex-col">
             <div class="flex justify-between items-center mb-6 flex-none">
-                <h2 class="text-2xl font-bold gradient-text">访问验证</h2>
+                <h2 class="text-2xl font-bold text-white">存取驗證</h2>
             </div>
             <div class="mb-6">
-                <p class="text-gray-300 mb-4">请输入密码继续访问</p>
+                <p class="text-slate-300 mb-4">請輸入密碼繼續使用 VANTV</p>
                 <form id="passwordForm" onsubmit="handlePasswordSubmit(); return false;">
                     <input type="text" name="username" id="username" autocomplete="username" style="display:none" tabindex="-1" aria-hidden="true">
-                    <input type="password" id="passwordInput" class="w-full bg-[#111] border border-[#333] text-white px-4 py-3 rounded-lg focus:outline-none focus:border-white transition-colors" placeholder="密码..." autocomplete="new-password">
-                    <button id="passwordSubmitBtn" type="submit" class="mt-4 w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded">提交</button>
+                    <input type="password" id="passwordInput" class="v2-input w-full" placeholder="請輸入密碼..." autocomplete="new-password">
+                    <button id="passwordSubmitBtn" type="submit" class="v2-btn-primary mt-4 w-full justify-center">提交</button>
                 </form>
-                <p id="passwordError" class="text-red-500 mt-2 hidden">密码错误，请重试</p>
+                <p id="passwordError" class="text-red-400 mt-2 hidden">密碼錯誤，請重試</p>
             </div>
         </div>
     </div>
 
-    <!-- 版权声明弹窗 -->
-    <div id="disclaimerModal" class="fixed inset-0 bg-black/90 hidden items-center justify-center z-[60]">
-        <div class="bg-[#111] p-8 rounded-lg border border-[#333] w-11/12 max-w-2xl max-h-[90vh] overflow-y-auto">
-            <h2 class="text-2xl font-bold gradient-text mb-6 text-center">使用声明</h2>
-            <div class="text-gray-300 space-y-4">
-                <p>
-                    欢迎使用 vantv。在开始使用前，请您了解并同意以下条款：
-                </p>
-                <p>
-                    <strong class="text-blue-400">服务性质：</strong> vantv 仅提供视频搜索服务，不直接提供、存储或上传任何视频内容。所有搜索结果均来自第三方公开接口。
-                </p>
-                <p>
-                    <strong class="text-blue-400">用户责任：</strong> 用户在使用本站服务时，须遵守相关法律法规，不得利用搜索结果从事侵权行为，如下载、传播未经授权的作品等。
-                </p>
-                <p>
-                    <strong class="text-blue-400">广告风险提示：</strong> 本站所有视频均来自第三方采集站，视频中出现的广告与本站无关，请勿相信或点击视频中的任何广告内容，谨防上当受骗。
-                </p>
+    <!-- 使用聲明彈窗（首次啟動） -->
+    <div id="disclaimerModal" class="fixed inset-0 bg-black/90 hidden items-center justify-center z-[75]">
+        <div class="bg-[#0d1526] p-7 rounded-2xl border border-slate-700/70 w-11/12 max-w-xl max-h-[90vh] overflow-y-auto">
+            <h2 class="text-2xl font-bold text-white mb-5 text-center">VANTV 使用聲明</h2>
+            <div class="text-slate-300 space-y-3 text-sm leading-relaxed">
+                <p>歡迎使用 <strong class="text-sky-400">VANTV</strong>。開始使用前，請了解以下說明：</p>
+                <p><strong class="text-sky-400">服務性質：</strong> VANTV 僅提供影視資訊整合與檢索工具，不儲存、上傳或分發任何影片內容，所有內容均來自第三方公開介面。</p>
+                <p><strong class="text-sky-400">使用責任：</strong> 請遵守當地相關法律法規，切勿用於任何未經授權的侵權用途。</p>
+                <p><strong class="text-sky-400">廣告提示：</strong> 影片內容來自第三方來源，片中出現之廣告與本應用無關，請勿輕信。</p>
             </div>
             <div class="mt-6 flex justify-center">
-                <button id="acceptDisclaimerBtn" class="px-6 py-3 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 text-white font-semibold rounded-lg hover:shadow-lg transition-all duration-300">
-                    我已了解并接受
-                </button>
+                <button id="acceptDisclaimerBtn" class="v2-btn-primary px-8 py-3">我已了解並同意</button>
             </div>
         </div>
     </div>
 
-    <!-- 错误提示框 -->
-    <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg transform transition-all duration-300 opacity-0 -translate-y-full z-50">
+    <!-- Toast 提示框 -->
+    <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 bg-blue-600 text-white px-6 py-3 rounded-lg shadow-lg transform transition-all duration-300 opacity-0 -translate-y-full z-[90]">
         <p id="toastMessage"></p>
     </div>
 
-    <!-- 添加 loading 提示框 -->
-    <div id="loading" class="fixed inset-0 bg-black/80 hidden items-center justify-center z-50">
-        <div class="bg-[#111] p-8 rounded-lg border border-[#333] flex items-center space-x-4">
-            <div class="w-8 h-8 border-4 border-white border-t-transparent rounded-full animate-spin"></div>
-            <p class="text-white text-lg">加载中...</p>
+    <!-- 全域 Loading 遮罩 -->
+    <div id="loading" class="fixed inset-0 bg-black/70 hidden items-center justify-center z-[85]">
+        <div class="bg-[#0d1526] p-6 rounded-xl border border-slate-700 flex items-center space-x-4">
+            <div class="w-7 h-7 border-4 border-sky-400 border-t-transparent rounded-full animate-spin"></div>
+            <p class="text-white text-base">載入中...</p>
         </div>
     </div>
 
-    <!-- JSON-LD 结构化数据 -->
-    <script type="application/ld+json">
-    {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "vantv",
-        "url": "https://libretv.is-an.org/",
-        "description": "免费在线视频搜索与观看平台",
-        "potentialAction": {
-            "@type": "SearchAction",
-            "target": "https://libretv.is-an.org/?s={search_term_string}",
-            "query-input": "required name=search_term_string"
-        }
-    }
-    </script>
-
-    <!-- 引入纯 JS sha256（HTTP 下依然可用） -->
+    <!-- 核心與原有模組（保留完整相容性） -->
     <script src="libs/sha256.min.js"></script>
-    <script>
-        // 保存原始 js‑sha256 实现，避免被 password.js 覆盖
-        window._jsSha256 = window.sha256;
-    </script>
+    <script>window._jsSha256 = window.sha256;</script>
     <script src="js/config.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/download_helper.js"></script>
@@ -499,125 +310,31 @@
     <script src="js/app_init.js"></script>
     <script src="js/api_management.js"></script>
     <script src="js/app_event_listeners.js"></script>
-    <script src="js/search_logic.js"></script>
     <script src="js/details_modal.js"></script>
     <script src="js/player_navigation.js"></script>
     <script src="js/config_io.js"></script>
     <script src="js/douban_api.js"></script>
-    <script src="js/douban_ui.js"></script>
-    <script src="js/douban_logic.js"></script>
-    <script src="js/douban_filters.js"></script>
-    <script src="js/douban.js"></script>
+    <!-- VANTV 2.0 統一資料層與視圖控制器 -->
+    <script src="js/vantv_data_service.js"></script>
+    <script src="js/vantv_app.js"></script>
 
-    <!-- PWA 注册 (暂时注释掉以避免 Tauri 环境下的协议错误) -->
-    <!--
     <script>
-        if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/service-worker.js');
-            });
-        }
-    </script>
-    -->
-
-    <!-- 环境变量注入脚本 -->
-    <script>
-        // 创建全局环境变量对象
         window.__ENV__ = window.__ENV__ || {};
-        
-        // 注入服务器端环境变量 (将由服务器端替换)
-        // PASSWORD 变量将在这里被服务器端注入
         window.__ENV__.PASSWORD = "{{PASSWORD}}";
-    </script>
 
-    <!-- 版本检测脚本 -->
-    <script src="js/version-check.js"></script>
-
-    <!-- 弹窗显示脚本 -->
-    <script>
-        // 在页面加载完成后检查用户是否首次访问
-        document.addEventListener('DOMContentLoaded', function() {
-            // 检查用户是否已经看过声明
+        document.addEventListener('DOMContentLoaded', function () {
             const hasSeenDisclaimer = localStorage.getItem('hasSeenDisclaimer');
-            
             if (!hasSeenDisclaimer) {
-                // 显示弹窗
                 const disclaimerModal = document.getElementById('disclaimerModal');
-                disclaimerModal.style.display = 'flex';
-                
-                // 添加接受按钮事件
-                document.getElementById('acceptDisclaimerBtn').addEventListener('click', function() {
-                    // 保存用户已看过声明的状态
-                    localStorage.setItem('hasSeenDisclaimer', 'true');
-                    // 隐藏弹窗
-                    disclaimerModal.style.display = 'none';
-
-                    console.log("Disclaimer accepted. Attempting to enable and refresh Douban content via toggle event.");
-
-                    // 1. 确保 localStorage 中 doubanEnabled 为 true
-                    localStorage.setItem('doubanEnabled', 'true');
-                    console.log("Ensured doubanEnabled is 'true' in localStorage.");
-
-                    // 2. 获取豆瓣设置的开关元素
-                    const doubanToggleSwitch = document.getElementById('doubanToggle');
-                    if (doubanToggleSwitch) {
-                        // 3. 如果开关当前不是选中状态，则更新它并触发 change 事件
-                        //    这将利用现有的事件监听器来更新 localStorage 并刷新内容。
-                        if (!doubanToggleSwitch.checked) {
-                            doubanToggleSwitch.checked = true;
-                            // 手动更新UI视觉效果 (因为直接设置 .checked 不会触发所有CSS伪类相关的更新)
-                            const toggleBg = doubanToggleSwitch.nextElementSibling;
-                            const toggleDot = toggleBg ? toggleBg.nextElementSibling : null;
-                            if (toggleBg && toggleDot) {
-                                toggleBg.classList.add('bg-pink-600');
-                                toggleDot.classList.add('translate-x-6');
-                            }
-                            console.log("Douban toggle was off, set to on and dispatching change event.");
-                            doubanToggleSwitch.dispatchEvent(new Event('change', { bubbles: true }));
-                        } else {
-                            // 如果开关已经是选中状态，localStorage 也应该是 true。
-                            // 此时，可能需要直接刷新内容，因为 change 事件不会因状态未变而触发。
-                            console.log("Douban toggle already on. Ensuring home page is active and calling initDouban.");
-                            sessionStorage.removeItem('homePageState'); // Clear old state
-                            const pageHome = document.getElementById('page-home');
-                            if (pageHome) pageHome.classList.remove('hidden');
-                            document.querySelectorAll('.page-content').forEach(page => {
-                                if (page.id !== 'page-home') page.classList.add('hidden');
-                            });
-                            const navItems = document.querySelectorAll('#bottomNav .nav-item');
-                            navItems.forEach(item => {
-                                item.classList.remove('active');
-                                if (item.dataset.page === 'home') item.classList.add('active');
-                            });
-                            sessionStorage.setItem('activeTab', 'home');
-                            if (typeof initDouban === 'function') {
-                                setTimeout(function() {
-                                    initDouban({ forceMainView: true });
-                                }, 50); // Short delay
-                            }
-                        }
-                    } else {
-                        console.warn("Douban toggle switch UI element not found. Falling back to direct initDouban.");
-                        // Fallback if toggle not found: ensure home is visible and call initDouban
-                        sessionStorage.removeItem('homePageState');
-                        const pageHome = document.getElementById('page-home');
-                        if (pageHome) pageHome.classList.remove('hidden');
-                         document.querySelectorAll('.page-content').forEach(page => {
-                            if (page.id !== 'page-home') page.classList.add('hidden');
-                        });
-                        const navItems = document.querySelectorAll('#bottomNav .nav-item');
-                        navItems.forEach(item => {
-                            item.classList.remove('active');
-                            if (item.dataset.page === 'home') item.classList.add('active');
-                        });
-                        sessionStorage.setItem('activeTab', 'home');
-                        if (typeof initDouban === 'function') {
-                           setTimeout(function() {
-                                initDouban({ forceMainView: true });
-                            }, 150);
-                        }
-                    }
-                });
+                if (disclaimerModal) disclaimerModal.style.display = 'flex';
+                const acceptBtn = document.getElementById('acceptDisclaimerBtn');
+                if (acceptBtn) {
+                    acceptBtn.addEventListener('click', function () {
+                        localStorage.setItem('hasSeenDisclaimer', 'true');
+                        localStorage.setItem('doubanEnabled', 'true');
+                        if (disclaimerModal) disclaimerModal.style.display = 'none';
+                    });
+                }
             }
         });
     </script>

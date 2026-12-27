@@ -1030,6 +1030,7 @@ function navigateToTab(pageId) {
 
 // Initialize navigation and set up event listeners for nav items
 function initializeNavigation() {
+    if (window.VANTV2_ENABLED) return;
     const navItems = document.querySelectorAll('#bottomNav .nav-item');
     navItems.forEach(item => {
         item.addEventListener('click', () => {

@@ -115,9 +115,17 @@ function initializeApp() {
     if (typeof checkAdultAPIsSelected === 'function') setTimeout(checkAdultAPIsSelected, 100); else console.error("checkAdultAPIsSelected not found");
 
 
+    if (window.VANTV2_ENABLED) {
+        console.log('[AppInit] VANTV 2.0 active — skipping legacy home/search restoration.');
+        if (window.VantvApp && typeof window.VantvApp.init === 'function' && !window._vantv2Initialized) {
+            window._vantv2Initialized = true;
+            window.VantvApp.init();
+        }
+        return;
+    }
+
     // Manually call initDouban from app.js after API is ready and other initializations
     if (typeof initDouban === 'function') {
-        // Initialize a global flag for player return, if not already present
         if (typeof window.justReturnedFromPlayer === 'undefined') {
             window.justReturnedFromPlayer = false;
         }
@@ -128,54 +136,27 @@ function initializeApp() {
 
     const lastSearchQuery = sessionStorage.getItem('lastSearchQuery');
     const lastPageView = sessionStorage.getItem('lastPageView');
-    // 获取由 initializeNavigation (ui.js) 设定的当前活动标签页
     const currentActiveTab = sessionStorage.getItem('activeTab') || 'home';
 
     if (currentActiveTab === 'search' && lastSearchQuery && lastPageView === 'searchResults') {
-        // 如果活动标签页是“搜索”，并且之前有搜索记录，则恢复搜索状态
-        console.log('[InitializeApp] Active tab is SEARCH, and last view was search results. Restoring search:', lastSearchQuery);
-        document.getElementById('searchInput').value = lastSearchQuery;
-        if (typeof search === 'function') {
-            search();
-        } else {
-            console.error("search function not found");
-        }
+        const searchInputEl = document.getElementById('searchInput');
+        if (searchInputEl) searchInputEl.value = lastSearchQuery;
+        if (typeof search === 'function') search();
     } else if (currentActiveTab === 'home') {
-        // 如果活动标签页是“首页”
-        console.log('[InitializeApp] Active tab is HOME. Ensuring Douban content is initialized if needed.');
-        // navigateToTab('home') 内部会调用 restoreHomePageState。
-        // initDouban 可能需要在这里被调用，以确保在没有有效状态被恢复时（例如首次加载或状态被清除后）首页内容能被正确加载。
-        
         let homeRestoredSuccessfully = false;
-        // Check if restoreNewPageState (from ui.js) was successful for 'home'
-        // This is a bit indirect as initializeApp runs after navigateToTab has already called restoreNewPageState.
-        // We assume that if sessionStorage for HOME_PAGE_STATE_KEY exists and was valid, it was restored.
-        // HOME_PAGE_STATE_KEY is 'homePageState' (defined in ui.js, assumed here)
         const homePageStateRaw = sessionStorage.getItem('homePageState'); 
         if (homePageStateRaw) {
             try {
                 const homePageState = JSON.parse(homePageStateRaw);
-                // A simple check: if HTML was restored, or category view was restored.
                 if ((homePageState.viewMode === 'main' && homePageState.homePageHTML) || homePageState.viewMode === 'category') {
                     homeRestoredSuccessfully = true;
-                    console.log('[InitializeApp] Home page state seems to have been restored by navigateToTab.');
                 }
-            } catch (e) {
-                console.warn('[InitializeApp] Could not parse homePageState for check.');
-            }
+            } catch (e) { /* ignore */ }
         }
-        
         if (!homeRestoredSuccessfully && typeof initDouban === 'function') {
-            // 如果首页状态没有被成功恢复（例如，没有保存的状态，或状态无效），则初始化首页内容。
-            console.log('[InitializeApp] Home state not fully restored or absent, calling initDouban to populate.');
             initDouban(); 
-        } else if (!homeRestoredSuccessfully) {
-             console.warn("[InitializeApp] initDouban function not found, and home state not restored/absent.");
         }
     }
-    // For 'filter', 'history', 'settings' etc., their content initialization
-    // is typically handled within their respective navigateToTab calls in ui.js (e.g., loadViewingHistory)
-    // or they are simple enough not to need specific re-initialization here beyond what navigateToTab does.
     console.log('[InitializeApp] Finished specific initializations based on active tab:', currentActiveTab);
 }
 
