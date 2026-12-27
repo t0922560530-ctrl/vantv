@@ -548,6 +548,7 @@
     }
 
     async function fetchDoubanFeed({ tags = '', genres = '', countries = '', year_range = '', sort = 'T', start = 0, mediaTypeHint = 'movie', countryHint = '', genreHint = '' } = {}) {
+        if (localStorage.getItem('doubanEnabled') === 'false') return [];
         if (typeof fetchNewDoubanSearch !== 'function') return [];
         const data = await fetchNewDoubanSearch({
             tags,

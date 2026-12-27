@@ -88,22 +88,17 @@ function initializeApp() {
         adFilterToggle.checked = localStorage.getItem(PLAYER_CONFIG.adFilteringStorage) !== 'false'; // 默认为true
     }
 
-    // 设置豆瓣API模式开关初始状态
+    // 設置豆瓣推薦資料輔助開關初始狀態
+    const doubanToggle = document.getElementById('doubanToggle');
+    if (doubanToggle) {
+        doubanToggle.checked = localStorage.getItem('doubanEnabled') !== 'false';
+    }
+
+    // 設置豆瓣API模式開關初始狀態
     const doubanApiModeToggle = document.getElementById('doubanApiModeToggle');
     if (doubanApiModeToggle) {
-        const useNewAndOldApi = localStorage.getItem('doubanApiMode') !== 'false'; // Default true
+        const useNewAndOldApi = localStorage.getItem('doubanApiMode') !== 'false';
         doubanApiModeToggle.checked = useNewAndOldApi;
-        const toggleBg = doubanApiModeToggle.nextElementSibling;
-        const toggleDot = toggleBg ? toggleBg.nextElementSibling : null;
-        if (toggleBg && toggleDot) {
-            if (useNewAndOldApi) {
-                toggleBg.classList.add('bg-pink-600');
-                toggleDot.classList.add('translate-x-6');
-            } else {
-                toggleBg.classList.remove('bg-pink-600');
-                toggleDot.classList.remove('translate-x-6');
-            }
-        }
     }
     
     // 设置事件监听器

@@ -833,3 +833,50 @@ html, body {
   border: 1px dashed var(--v2-border);
   border-radius: 12px;
 }
+
+/* Unified Settings Toggle Switches (all 4 toggles including #doubanToggle) */
+#doubanToggle:checked + .toggle-bg,
+#doubanApiModeToggle:checked + .toggle-bg {
+  background-color: #2563eb !important;
+}
+
+#doubanToggle:checked ~ .toggle-dot,
+#doubanApiModeToggle:checked ~ .toggle-dot {
+  transform: translateX(1.5rem) !important;
+  box-shadow: 0 2px 6px rgba(37, 99, 235, 0.45);
+}
+
+#doubanToggle:focus + .toggle-bg,
+#doubanToggle:hover + .toggle-bg,
+#doubanApiModeToggle:focus + .toggle-bg,
+#doubanApiModeToggle:hover + .toggle-bg {
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+}
+
+/* Topbar Download Manager Badge */
+.v2-dl-btn {
+  position: relative;
+}
+
+.v2-dl-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #0ea5e9;
+  color: #04111e;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 0 2px #070b14;
+}
+
+.v2-dl-badge.hidden {
+  display: none !important;
+}
+

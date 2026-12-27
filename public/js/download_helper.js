@@ -1,8 +1,63 @@
 // Unified Download, Screenshot, Clipboard & External URL Helper for vantv (Android + Desktop + Web)
 (function () {
     const activeDownloads = new Map();
+    const META_STORAGE_KEY = 'vantv_dl_meta';
+    const PANEL_VISIBLE_KEY = 'vantv_dl_panel_visible';
+    const TERMINAL_STATUSES = ['completed', 'failed', 'cancelled'];
+
     let pollTimer = null;
-    let panelExpanded = true;
+    let panelVisible = false;
+    let hydrationPromise = null;
+
+    try {
+        panelVisible = sessionStorage.getItem(PANEL_VISIBLE_KEY) === '1';
+    } catch (_) {
+        panelVisible = false;
+    }
+
+    function setPanelVisible(visible) {
+        panelVisible = !!visible;
+        try {
+            sessionStorage.setItem(PANEL_VISIBLE_KEY, panelVisible ? '1' : '0');
+        } catch (_) { /* ignore */ }
+    }
+
+    function loadTaskMetaMap() {
+        try {
+            const raw = sessionStorage.getItem(META_STORAGE_KEY);
+            if (!raw) return {};
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function saveTaskMeta(taskId, displayTitle) {
+        if (!taskId || !displayTitle) return;
+        try {
+            const map = loadTaskMetaMap();
+            map[taskId] = { displayTitle };
+            const keys = Object.keys(map);
+            if (keys.length > 60) {
+                for (const k of keys.slice(0, keys.length - 60)) {
+                    delete map[k];
+                }
+            }
+            sessionStorage.setItem(META_STORAGE_KEY, JSON.stringify(map));
+        } catch (_) { /* ignore */ }
+    }
+
+    function removeTaskMeta(taskId) {
+        if (!taskId) return;
+        try {
+            const map = loadTaskMetaMap();
+            if (Object.prototype.hasOwnProperty.call(map, taskId)) {
+                delete map[taskId];
+                sessionStorage.setItem(META_STORAGE_KEY, JSON.stringify(map));
+            }
+        } catch (_) { /* ignore */ }
+    }
 
     function getTauriInvoke() {
         if (typeof window === 'undefined') return null;
@@ -62,7 +117,7 @@
                 const idx = res.indexOf(',');
                 resolve(idx >= 0 ? res.slice(idx + 1) : res);
             };
-            reader.onerror = () => reject(new Error('读取二进制数据失败'));
+            reader.onerror = () => reject(new Error('讀取檔案資料失敗'));
             reader.readAsDataURL(blob);
         });
     }
@@ -104,15 +159,15 @@
                 const rawResult = window.AndroidBridge.saveBase64File(cleanBase64, fileName, mimeType, targetType);
                 const parsed = JSON.parse(rawResult);
                 if (parsed && parsed.ok) {
-                    const folderLabel = targetType === 'pictures' ? '相册/vantv' : '下载/vantv';
-                    notifyUser(`已保存到 ${folderLabel}/${parsed.fileName || fileName}`, 'success');
+                    const folderLabel = targetType === 'pictures' ? '相簿/vantv' : '下載/vantv';
+                    notifyUser(`已儲存至 ${folderLabel}/${parsed.fileName || fileName}`, 'success');
                     return { ok: true, path: parsed.path };
                 }
-                const err = (parsed && parsed.error) || '保存失败';
-                notifyUser(`保存失败: ${err}`, 'error');
+                const err = (parsed && parsed.error) || '儲存失敗';
+                notifyUser(`儲存失敗：${err}`, 'error');
                 return { ok: false, error: err };
             } catch (e) {
-                notifyUser(`保存失败: ${e.message || e}`, 'error');
+                notifyUser(`儲存失敗：${e.message || e}`, 'error');
                 return { ok: false, error: String(e) };
             }
         }
@@ -125,7 +180,7 @@
                     base64Data: cleanBase64,
                     targetType
                 });
-                notifyUser(`已保存到 ${savedPath}`, 'success');
+                notifyUser(`已儲存至 ${savedPath}`, 'success');
                 return { ok: true, path: savedPath };
             } catch (e) {
                 console.warn('[VanTVDownload] save_file_desktop failed, falling back to browser download:', e);
@@ -139,7 +194,7 @@
             bytes[i] = binary.charCodeAt(i);
         }
         browserDownloadBlob(new Blob([bytes], { type: mimeType }), fileName);
-        notifyUser(`已触发下载: ${fileName}`, 'success');
+        notifyUser(`已觸發下載：${fileName}`, 'success');
         return { ok: true };
     }
 
@@ -155,14 +210,14 @@
         } else if (input instanceof Blob) {
             base64 = await blobToBase64(input);
         } else {
-            throw new Error('不支持的文件数据格式');
+            throw new Error('不支援的檔案資料格式');
         }
         return saveBase64File(base64, fileName, mimeType, targetType);
     }
 
-    async function copyText(text, successMsg = '已复制到剪贴板') {
+    async function copyText(text, successMsg = '已複製到剪貼簿') {
         if (!text) {
-            notifyUser('没有可复制的内容', 'error');
+            notifyUser('沒有可複製的內容', 'error');
             return false;
         }
 
@@ -207,13 +262,13 @@
             console.error('[VanTVDownload] execCommand copy failed:', e);
         }
 
-        notifyUser('复制失败，请检查剪贴板权限', 'error');
+        notifyUser('複製失敗，請檢查剪貼簿權限', 'error');
         return false;
     }
 
     async function openExternalUrl(url) {
         if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
-            notifyUser('无效的外部链接', 'error');
+            notifyUser('無效的外部連結', 'error');
             return false;
         }
 
@@ -241,7 +296,7 @@
         return true;
     }
 
-    // --- Floating Download Manager UI ---
+    // --- Background Download Manager UI & Indicators ---
 
     function ensureDownloadPanel() {
         let panel = document.getElementById('vantvDownloadPanel');
@@ -252,17 +307,17 @@
         panel.style.cssText = [
             'position:fixed',
             'right:12px',
-            'bottom:76px',
+            'bottom:78px',
             'z-index:9999',
-            'width:min(340px, calc(100vw - 24px))',
-            'background:rgba(18,18,22,0.96)',
-            'border:1px solid #333',
-            'border-radius:12px',
-            'box-shadow:0 8px 28px rgba(0,0,0,0.65)',
-            'color:#fff',
+            'width:min(360px, calc(100vw - 24px))',
+            'background:rgba(13,21,38,0.97)',
+            'border:1px solid rgba(56,189,248,0.28)',
+            'border-radius:14px',
+            'box-shadow:0 12px 34px rgba(0,0,0,0.72)',
+            'color:#f1f5f9',
             'font-family:system-ui,-apple-system,sans-serif',
             'overflow:hidden',
-            'backdrop-filter:blur(8px)'
+            'backdrop-filter:blur(12px)'
         ].join(';');
 
         document.body.appendChild(panel);
@@ -279,78 +334,246 @@
 
     function statusTextOf(item) {
         switch (item.status) {
-            case 'pending': return '准备中...';
-            case 'fetching_playlist': return '解析视频流...';
+            case 'pending': return '準備中...';
+            case 'fetching_playlist': return '解析影片串流...';
             case 'downloading':
                 if (item.total_segments > 0) {
-                    return `下载中 ${item.completed_segments}/${item.total_segments} 分片 (${formatBytes(item.downloaded_bytes)})`;
+                    return `下載中 ${item.completed_segments}/${item.total_segments} 分片 (${formatBytes(item.downloaded_bytes)})`;
                 }
                 if (item.total_bytes) {
-                    return `下载中 ${formatBytes(item.downloaded_bytes)} / ${formatBytes(item.total_bytes)}`;
+                    return `下載中 ${formatBytes(item.downloaded_bytes)} / ${formatBytes(item.total_bytes)}`;
                 }
-                return `下载中 ${formatBytes(item.downloaded_bytes)}`;
-            case 'merging': return '正在合并视频...';
-            case 'saving': return '正在保存到系统下载目录...';
-            case 'completed': return item.saved_path ? `已保存: ${item.saved_path}` : '下载完成';
-            case 'cancelled': return '已取消';
-            case 'failed': return `失败: ${item.error || '未知错误'}`;
+                return `下載中 ${formatBytes(item.downloaded_bytes)}`;
+            case 'merging': return '正在合併影片...';
+            case 'saving': return '正在儲存至系統下載目錄...';
+            case 'completed': return item.saved_path ? `已儲存：${item.saved_path}` : '下載完成';
+            case 'cancelled': return '已停止';
+            case 'failed': return `失敗：${item.error || '未知錯誤'}`;
             default: return item.status;
         }
     }
 
+    function getDownloadCounts() {
+        const items = Array.from(activeDownloads.values());
+        let running = 0;
+        let finished = 0;
+        let totalPct = 0;
+        for (const item of items) {
+            if (!TERMINAL_STATUSES.includes(item.status)) {
+                running++;
+                totalPct += Math.max(0, Math.min(100, Math.round(item.progress || 0)));
+            } else {
+                finished++;
+            }
+        }
+        return {
+            total: items.length,
+            running,
+            finished,
+            avgRunningPct: running > 0 ? Math.round(totalPct / running) : 0
+        };
+    }
+
+    function updateDownloadIndicators() {
+        const counts = getDownloadCounts();
+
+        // 1. Sync topbar Download Manager button badge (on index.html)
+        const topbarBtn = document.getElementById('v2DownloadManagerBtn');
+        const badge = document.getElementById('v2DownloadBadge');
+        if (badge) {
+            if (counts.running > 0) {
+                badge.textContent = String(counts.running);
+                badge.classList.remove('hidden');
+                badge.style.background = '#2563eb';
+                badge.style.color = '#ffffff';
+            } else if (counts.total > 0) {
+                badge.textContent = String(counts.total);
+                badge.classList.remove('hidden');
+                badge.style.background = '#16a34a';
+                badge.style.color = '#ffffff';
+            } else {
+                badge.classList.add('hidden');
+            }
+        }
+        if (topbarBtn) {
+            topbarBtn.style.borderColor = counts.running > 0 ? 'rgba(56,189,248,0.65)' : '';
+            topbarBtn.style.color = counts.running > 0 ? '#38bdf8' : '';
+            topbarBtn.title = counts.running > 0
+                ? `背景下載中 (${counts.running} 項 · ${counts.avgRunningPct}%)`
+                : '下載管理（背景下載）';
+        }
+
+        // 2. Floating compact mini-pill when panel is hidden & downloads are running on pages without topbar icon (e.g. player.html)
+        const existingPill = document.getElementById('vantvDownloadMiniPill');
+        const shouldShowMiniPill = !panelVisible && counts.running > 0 && !topbarBtn;
+
+        if (!shouldShowMiniPill) {
+            if (existingPill) existingPill.remove();
+            return;
+        }
+
+        let pill = existingPill;
+        if (!pill) {
+            pill = document.createElement('button');
+            pill.id = 'vantvDownloadMiniPill';
+            pill.type = 'button';
+            pill.style.cssText = [
+                'position:fixed',
+                'right:12px',
+                'bottom:78px',
+                'z-index:9998',
+                'display:inline-flex',
+                'align-items:center',
+                'gap:7px',
+                'padding:8px 13px',
+                'border-radius:999px',
+                'background:rgba(15,23,42,0.95)',
+                'border:1px solid rgba(56,189,248,0.55)',
+                'color:#e0f2fe',
+                'font-size:12px',
+                'font-weight:600',
+                'box-shadow:0 8px 24px rgba(0,0,0,0.55)',
+                'cursor:pointer',
+                'backdrop-filter:blur(10px)'
+            ].join(';');
+            pill.addEventListener('click', () => {
+                openDownloadManager();
+            });
+            document.body.appendChild(pill);
+        }
+
+        pill.innerHTML = `<span style="color:#38bdf8;">⬇</span><span>背景下載 ${counts.running} · ${counts.avgRunningPct}%</span>`;
+    }
+
+    function openDownloadManager() {
+        setPanelVisible(true);
+        hydrateDownloadsFromRust(true);
+        renderDownloadPanel();
+    }
+
+    function hideDownloadManager(withToast = false) {
+        const counts = getDownloadCounts();
+        setPanelVisible(false);
+        renderDownloadPanel();
+        if (withToast && counts.running > 0) {
+            notifyUser('已切至背景繼續下載，可點頂部下載圖示查看進度', 'info');
+        }
+    }
+
+    function toggleDownloadManager() {
+        if (panelVisible) {
+            hideDownloadManager(true);
+        } else {
+            openDownloadManager();
+        }
+    }
+
+    async function removeFinishedTask(taskId) {
+        if (!taskId) return;
+        activeDownloads.delete(taskId);
+        removeTaskMeta(taskId);
+        const invoke = getTauriInvoke();
+        if (invoke) {
+            invoke('remove_download_task', { taskId }).catch(() => {});
+        }
+        renderDownloadPanel();
+    }
+
+    async function clearFinishedTasks() {
+        const invoke = getTauriInvoke();
+        const toRemove = [];
+        for (const [id, task] of activeDownloads.entries()) {
+            if (TERMINAL_STATUSES.includes(task.status)) {
+                toRemove.push(id);
+            }
+        }
+        for (const id of toRemove) {
+            activeDownloads.delete(id);
+            removeTaskMeta(id);
+            if (invoke) {
+                invoke('remove_download_task', { taskId: id }).catch(() => {});
+            }
+        }
+        renderDownloadPanel();
+    }
+
     function renderDownloadPanel() {
-        const panel = document.getElementById('vantvDownloadPanel');
-        if (activeDownloads.size === 0) {
-            if (panel) panel.remove();
+        updateDownloadIndicators();
+
+        const existingPanel = document.getElementById('vantvDownloadPanel');
+        if (!panelVisible) {
+            if (existingPanel) existingPanel.remove();
             return;
         }
 
         const root = ensureDownloadPanel();
         const items = Array.from(activeDownloads.values()).reverse();
-        const runningCount = items.filter(i => !['completed', 'failed', 'cancelled'].includes(i.status)).length;
+        const counts = getDownloadCounts();
 
         const headerHtml = `
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:${panelExpanded ? '1px solid #2b2b33' : 'none'};background:#191920;">
-                <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;cursor:pointer;" data-action="toggle-panel">
-                    <span style="color:#00ccff;">⬇</span>
-                    <span>下载任务 (${runningCount > 0 ? `${runningCount} 进行中` : `${items.length} 项`})</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(148,163,184,0.16);background:rgba(19,32,59,0.92);">
+                <div style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;min-width:0;">
+                    <span style="color:#38bdf8;">⬇</span>
+                    <span style="white-space:nowrap;">下載管理</span>
+                    ${counts.running > 0
+                        ? `<span style="background:rgba(37,99,235,0.28);color:#93c5fd;border:1px solid rgba(56,189,248,0.35);border-radius:999px;font-size:11px;font-weight:600;padding:1px 7px;white-space:nowrap;">${counts.running} 進行中</span>`
+                        : (counts.total > 0 ? `<span style="color:#94a3b8;font-size:11px;font-weight:500;">(${counts.total} 項)</span>` : '')
+                    }
                 </div>
-                <div style="display:flex;align-items:center;gap:8px;">
-                    <button type="button" data-action="toggle-panel" style="background:none;border:none;color:#aaa;font-size:12px;cursor:pointer;padding:2px 6px;">
-                        ${panelExpanded ? '收起' : '展开'}
-                    </button>
-                    ${runningCount === 0 ? `<button type="button" data-action="clear-finished" style="background:none;border:none;color:#888;font-size:12px;cursor:pointer;padding:2px 6px;">清空</button>` : ''}
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                    ${counts.finished > 0
+                        ? `<button type="button" data-action="clear-finished" style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);color:#cbd5e1;border-radius:7px;font-size:11px;cursor:pointer;padding:3px 8px;">清空已完成</button>`
+                        : ''
+                    }
+                    ${counts.running > 0
+                        ? `<button type="button" data-action="background-hide" title="關閉視窗並在背景繼續下載" style="background:#2563eb;border:1px solid #3b82f6;color:#fff;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;padding:4px 9px;">背景下載</button>`
+                        : `<button type="button" data-action="close-panel" title="關閉視窗" style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);color:#e2e8f0;border-radius:7px;font-size:11px;cursor:pointer;padding:4px 9px;">關閉</button>`
+                    }
                 </div>
             </div>
         `;
 
         let bodyHtml = '';
-        if (panelExpanded) {
-            bodyHtml = `<div style="max-height:240px;overflow-y:auto;padding:8px 10px;display:flex;flex-direction:column;gap:8px;">`;
+        if (items.length === 0) {
+            bodyHtml = `
+                <div style="padding:20px 14px;text-align:center;color:#94a3b8;font-size:12px;line-height:1.6;">
+                    <div style="color:#e2e8f0;font-weight:600;margin-bottom:4px;">目前沒有下載任務</div>
+                    <div>在影片詳情點「下載劇集」或播放頁點「下載影片」即可背景下載</div>
+                </div>
+            `;
+        } else {
+            bodyHtml = `<div style="max-height:270px;overflow-y:auto;padding:9px 10px;display:flex;flex-direction:column;gap:8px;">`;
+            if (counts.running > 0) {
+                bodyHtml += `
+                    <div style="font-size:11px;color:#93c5fd;background:rgba(37,99,235,0.14);border:1px solid rgba(56,189,248,0.22);border-radius:8px;padding:6px 9px;line-height:1.45;">
+                        點右上角「背景下載」可關閉此視窗並繼續瀏覽或切頁，下載會在背景自動完成並儲存。
+                    </div>
+                `;
+            }
             for (const item of items) {
                 const pct = Math.max(0, Math.min(100, Math.round(item.progress || 0)));
-                const isRunning = !['completed', 'failed', 'cancelled'].includes(item.status);
+                const isRunning = !TERMINAL_STATUSES.includes(item.status);
                 const barColor = item.status === 'completed'
                     ? '#22c55e'
-                    : (item.status === 'failed' ? '#ef4444' : (item.status === 'cancelled' ? '#6b7280' : '#00ccff'));
+                    : (item.status === 'failed' ? '#ef4444' : (item.status === 'cancelled' ? '#64748b' : '#38bdf8'));
 
                 bodyHtml += `
-                    <div style="background:#202028;border:1px solid #2e2e38;border-radius:8px;padding:8px 10px;">
-                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
-                            <div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;" title="${escapeHtml(item.displayTitle)}">
+                    <div style="background:rgba(19,32,59,0.68);border:1px solid rgba(148,163,184,0.18);border-radius:10px;padding:9px 10px;">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;">
+                            <div style="font-size:12px;font-weight:600;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;" title="${escapeHtml(item.displayTitle)}">
                                 ${escapeHtml(item.displayTitle)}
                             </div>
                             ${isRunning
-                                ? `<button type="button" data-action="cancel" data-task-id="${escapeHtml(item.task_id)}" style="background:#3a2024;color:#f87171;border:1px solid #5c2a30;border-radius:6px;font-size:11px;padding:2px 7px;cursor:pointer;flex-shrink:0;">取消</button>`
-                                : `<button type="button" data-action="dismiss" data-task-id="${escapeHtml(item.task_id)}" style="background:#2b2b35;color:#aaa;border:none;border-radius:6px;font-size:11px;padding:2px 7px;cursor:pointer;flex-shrink:0;">关闭</button>`
+                                ? `<button type="button" data-action="cancel" data-task-id="${escapeHtml(item.task_id)}" style="background:rgba(127,29,29,0.45);color:#fca5a5;border:1px solid rgba(239,68,68,0.45);border-radius:6px;font-size:11px;padding:2px 8px;cursor:pointer;flex-shrink:0;">停止</button>`
+                                : `<button type="button" data-action="dismiss" data-task-id="${escapeHtml(item.task_id)}" style="background:rgba(30,41,59,0.9);color:#cbd5e1;border:1px solid rgba(148,163,184,0.22);border-radius:6px;font-size:11px;padding:2px 8px;cursor:pointer;flex-shrink:0;">移除</button>`
                             }
                         </div>
-                        <div style="height:5px;background:#333;border-radius:999px;overflow:hidden;margin-bottom:4px;">
+                        <div style="height:5px;background:rgba(51,65,85,0.85);border-radius:999px;overflow:hidden;margin-bottom:5px;">
                             <div style="height:100%;width:${pct}%;background:${barColor};transition:width 0.25s ease;"></div>
                         </div>
-                        <div style="display:flex;justify-content:space-between;font-size:11px;color:#aaa;gap:6px;">
+                        <div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;gap:6px;">
                             <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(statusTextOf(item))}</span>
-                            <span style="flex-shrink:0;color:#ddd;">${pct}%</span>
+                            <span style="flex-shrink:0;color:#e2e8f0;font-variant-numeric:tabular-nums;">${pct}%</span>
                         </div>
                     </div>
                 `;
@@ -360,23 +583,19 @@
 
         root.innerHTML = headerHtml + bodyHtml;
 
-        root.querySelectorAll('[data-action="toggle-panel"]').forEach(el => {
-            el.addEventListener('click', () => {
-                panelExpanded = !panelExpanded;
-                renderDownloadPanel();
-            });
-        });
+        const bgBtn = root.querySelector('[data-action="background-hide"]');
+        if (bgBtn) {
+            bgBtn.addEventListener('click', () => hideDownloadManager(true));
+        }
+
+        const closeBtn = root.querySelector('[data-action="close-panel"]');
+        if (closeBtn) {
+            closeBtn.addEventListener('click', () => hideDownloadManager(false));
+        }
 
         const clearBtn = root.querySelector('[data-action="clear-finished"]');
         if (clearBtn) {
-            clearBtn.addEventListener('click', () => {
-                for (const [id, task] of activeDownloads.entries()) {
-                    if (['completed', 'failed', 'cancelled'].includes(task.status)) {
-                        activeDownloads.delete(id);
-                    }
-                }
-                renderDownloadPanel();
-            });
+            clearBtn.addEventListener('click', () => clearFinishedTasks());
         }
 
         root.querySelectorAll('[data-action="cancel"]').forEach(btn => {
@@ -389,8 +608,7 @@
         root.querySelectorAll('[data-action="dismiss"]').forEach(btn => {
             btn.addEventListener('click', () => {
                 const taskId = btn.getAttribute('data-task-id');
-                activeDownloads.delete(taskId);
-                renderDownloadPanel();
+                removeFinishedTask(taskId);
             });
         });
     }
@@ -401,9 +619,12 @@
         task.status = 'saving';
         renderDownloadPanel();
 
+        const tempPathToClean = task.temp_path;
+        const invoke = getTauriInvoke();
+
         try {
             const raw = window.AndroidBridge.saveLocalFileToMediaStore(
-                task.temp_path,
+                tempPathToClean,
                 task.filename || 'vantv_video.ts',
                 task.mime_type || 'video/mp2t',
                 'downloads'
@@ -413,22 +634,65 @@
                 task.status = 'completed';
                 task.progress = 100;
                 task.saved_path = res.path || `Download/vantv/${task.filename}`;
-                notifyUser(`视频已保存到 下载/vantv/${res.fileName || task.filename}`, 'success');
+                task.temp_path = null;
+                if (invoke) {
+                    invoke('mark_download_saved', {
+                        taskId: task.task_id,
+                        savedPath: task.saved_path
+                    }).catch(() => {});
+                }
+                notifyUser(`影片已儲存至 下載/vantv/${res.fileName || task.filename}`, 'success');
             } else {
                 task.status = 'failed';
-                task.error = (res && res.error) || '移动到系统下载目录失败';
-                notifyUser(`保存视频失败: ${task.error}`, 'error');
+                task.error = (res && res.error) || '移動至系統下載目錄失敗';
+                notifyUser(`儲存影片失敗：${task.error}`, 'error');
             }
         } catch (e) {
             task.status = 'failed';
             task.error = e.message || String(e);
-            notifyUser(`保存视频失败: ${task.error}`, 'error');
+            notifyUser(`儲存影片失敗：${task.error}`, 'error');
         } finally {
-            const invoke = getTauriInvoke();
-            if (invoke && task.temp_path) {
-                invoke('cleanup_temp_file', { path: task.temp_path }).catch(() => {});
+            if (invoke && tempPathToClean) {
+                invoke('cleanup_temp_file', { path: tempPathToClean }).catch(() => {});
             }
             renderDownloadPanel();
+        }
+    }
+
+    function applyRemoteTaskStatus(localTask, remote) {
+        localTask.filename = remote.filename || localTask.filename;
+        localTask.progress = remote.progress;
+        localTask.downloaded_bytes = remote.downloaded_bytes;
+        localTask.total_bytes = remote.total_bytes;
+        localTask.completed_segments = remote.completed_segments;
+        localTask.total_segments = remote.total_segments;
+        localTask.temp_path = remote.temp_path;
+        localTask.saved_path = remote.saved_path;
+        localTask.mime_type = remote.mime_type;
+        localTask.error = remote.error;
+
+        if (remote.status === 'completed') {
+            if (isAndroidNative() && remote.temp_path && !remote.saved_path && !localTask._finalized) {
+                finalizeAndroidDownload(localTask);
+            } else {
+                const wasCompleted = localTask.status === 'completed';
+                localTask.status = 'completed';
+                localTask.progress = 100;
+                if (!wasCompleted && !localTask._notifiedComplete) {
+                    localTask._notifiedComplete = true;
+                    notifyUser(`影片已下載：${remote.saved_path || remote.filename}`, 'success');
+                }
+            }
+        } else if (remote.status === 'failed') {
+            const wasFailed = localTask.status === 'failed';
+            localTask.status = 'failed';
+            if (!wasFailed) {
+                notifyUser(`影片下載失敗：${remote.error || '未知錯誤'}`, 'error');
+            }
+        } else if (remote.status === 'cancelled') {
+            localTask.status = 'cancelled';
+        } else {
+            localTask.status = remote.status;
         }
     }
 
@@ -438,39 +702,17 @@
 
         let hasActive = false;
         for (const [taskId, localTask] of activeDownloads.entries()) {
-            if (['completed', 'failed', 'cancelled', 'saving'].includes(localTask.status)) {
+            if (TERMINAL_STATUSES.includes(localTask.status)) {
+                continue;
+            }
+            if (localTask.status === 'saving') {
+                hasActive = true;
                 continue;
             }
             hasActive = true;
             try {
                 const remote = await invoke('get_download_status', { taskId });
-                localTask.filename = remote.filename || localTask.filename;
-                localTask.progress = remote.progress;
-                localTask.downloaded_bytes = remote.downloaded_bytes;
-                localTask.total_bytes = remote.total_bytes;
-                localTask.completed_segments = remote.completed_segments;
-                localTask.total_segments = remote.total_segments;
-                localTask.temp_path = remote.temp_path;
-                localTask.saved_path = remote.saved_path;
-                localTask.mime_type = remote.mime_type;
-                localTask.error = remote.error;
-
-                if (remote.status === 'completed') {
-                    if (isAndroidNative() && remote.temp_path) {
-                        finalizeAndroidDownload(localTask);
-                    } else {
-                        localTask.status = 'completed';
-                        localTask.progress = 100;
-                        notifyUser(`视频已下载: ${remote.saved_path || remote.filename}`, 'success');
-                    }
-                } else if (remote.status === 'failed') {
-                    localTask.status = 'failed';
-                    notifyUser(`视频下载失败: ${remote.error || '未知错误'}`, 'error');
-                } else if (remote.status === 'cancelled') {
-                    localTask.status = 'cancelled';
-                } else {
-                    localTask.status = remote.status;
-                }
+                applyRemoteTaskStatus(localTask, remote);
             } catch (e) {
                 console.warn('[VanTVDownload] poll error for', taskId, e);
             }
@@ -486,7 +728,111 @@
 
     function ensurePolling() {
         if (!pollTimer) {
-            pollTimer = setInterval(pollDownloads, 600);
+            pollTimer = setInterval(pollDownloads, 700);
+        }
+    }
+
+    async function hydrateDownloadsFromRust(force = false) {
+        if (hydrationPromise && !force) return hydrationPromise;
+        const invoke = getTauriInvoke();
+        if (!invoke) return;
+
+        hydrationPromise = (async () => {
+            try {
+                const list = await invoke('list_downloads');
+                if (!Array.isArray(list)) return;
+
+                const metaMap = loadTaskMetaMap();
+                let hasRunning = false;
+
+                for (const remote of list) {
+                    if (!remote || !remote.task_id) continue;
+                    let localTask = activeDownloads.get(remote.task_id);
+                    const friendlyTitle = (metaMap[remote.task_id] && metaMap[remote.task_id].displayTitle)
+                        || (localTask && localTask.displayTitle)
+                        || remote.filename
+                        || 'vantv 影片';
+
+                    if (!localTask) {
+                        localTask = {
+                            task_id: remote.task_id,
+                            displayTitle: friendlyTitle,
+                            filename: remote.filename,
+                            url: remote.url,
+                            status: remote.status,
+                            progress: remote.progress || 0,
+                            downloaded_bytes: remote.downloaded_bytes || 0,
+                            total_bytes: remote.total_bytes || null,
+                            completed_segments: remote.completed_segments || 0,
+                            total_segments: remote.total_segments || 0,
+                            temp_path: remote.temp_path || null,
+                            saved_path: remote.saved_path || null,
+                            mime_type: remote.mime_type || 'video/mp2t',
+                            error: remote.error || null,
+                            _notifiedComplete: remote.status === 'completed' && !!remote.saved_path
+                        };
+                        activeDownloads.set(remote.task_id, localTask);
+                    } else if (localTask.status !== 'saving') {
+                        localTask.displayTitle = friendlyTitle;
+                    }
+
+                    if (localTask.status !== 'saving') {
+                        if (remote.status === 'completed' && isAndroidNative() && remote.temp_path && !remote.saved_path && !localTask._finalized) {
+                            finalizeAndroidDownload(localTask);
+                            hasRunning = true;
+                        } else {
+                            localTask.filename = remote.filename || localTask.filename;
+                            localTask.progress = remote.progress;
+                            localTask.downloaded_bytes = remote.downloaded_bytes;
+                            localTask.total_bytes = remote.total_bytes;
+                            localTask.completed_segments = remote.completed_segments;
+                            localTask.total_segments = remote.total_segments;
+                            localTask.temp_path = remote.temp_path;
+                            localTask.saved_path = remote.saved_path;
+                            localTask.mime_type = remote.mime_type;
+                            localTask.error = remote.error;
+                            localTask.status = remote.status;
+                        }
+                    }
+
+                    if (!TERMINAL_STATUSES.includes(localTask.status)) {
+                        hasRunning = true;
+                    }
+                }
+
+                renderDownloadPanel();
+                if (hasRunning) {
+                    ensurePolling();
+                }
+            } catch (e) {
+                console.warn('[VanTVDownload] hydrateDownloadsFromRust failed:', e);
+            } finally {
+                hydrationPromise = null;
+            }
+        })();
+
+        return hydrationPromise;
+    }
+
+    function scheduleInitialHydration() {
+        let attempts = 0;
+        const maxAttempts = 10;
+        const tryHydrate = () => {
+            if (getTauriInvoke()) {
+                hydrateDownloadsFromRust(true);
+                return;
+            }
+            attempts++;
+            if (attempts < maxAttempts) {
+                setTimeout(tryHydrate, 250);
+            } else {
+                updateDownloadIndicators();
+            }
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', tryHydrate, { once: true });
+        } else {
+            tryHydrate();
         }
     }
 
@@ -501,7 +847,7 @@
         if (invoke) {
             try {
                 await invoke('cancel_video_download', { taskId });
-                notifyUser('已取消下载', 'info');
+                notifyUser('已停止下載', 'info');
             } catch (e) {
                 console.warn('[VanTVDownload] cancel failed:', e);
             }
@@ -510,7 +856,7 @@
 
     async function downloadVideo(videoUrl, title = 'vantv_video', episodeLabel = '') {
         if (!videoUrl || (!videoUrl.startsWith('http://') && !videoUrl.startsWith('https://'))) {
-            notifyUser('当前视频链接无效，无法下载', 'error');
+            notifyUser('目前影片連結無效，無法下載', 'error');
             return null;
         }
 
@@ -519,19 +865,19 @@
         const invoke = getTauriInvoke();
 
         if (!invoke) {
-            // Pure web fallback: copy link and inform user
-            await copyText(videoUrl, '浏览器模式不支持直接合并下载，已复制视频链接');
+            await copyText(videoUrl, '瀏覽器模式不支援直接合併下載，已複製影片連結');
             return null;
         }
 
         try {
-            notifyUser(`开始下载: ${displayTitle}`, 'info');
+            notifyUser(`已加入下載：${displayTitle}（可點「背景下載」關閉視窗繼續下載）`, 'info');
             const res = await invoke('start_video_download', {
                 url: videoUrl,
                 filename: baseName,
                 headers: null
             });
 
+            saveTaskMeta(res.task_id, displayTitle);
             activeDownloads.set(res.task_id, {
                 task_id: res.task_id,
                 displayTitle,
@@ -549,13 +895,13 @@
                 error: null
             });
 
-            panelExpanded = true;
+            setPanelVisible(true);
             renderDownloadPanel();
             ensurePolling();
             return res.task_id;
         } catch (e) {
             const msg = typeof e === 'string' ? e : (e && e.message ? e.message : String(e));
-            notifyUser(`启动下载失败: ${msg}`, 'error');
+            notifyUser(`啟動下載失敗：${msg}`, 'error');
             return null;
         }
     }
@@ -584,7 +930,7 @@
             fetch(href)
                 .then(r => r.blob())
                 .then(blob => saveDataUrlOrBlob(blob, fileName, blob.type || (isImage ? 'image/png' : 'application/octet-stream'), targetType))
-                .catch(err => notifyUser(`下载失败: ${err.message || err}`, 'error'));
+                .catch(err => notifyUser(`下載失敗：${err.message || err}`, 'error'));
         }
     }, true);
 
@@ -639,6 +985,8 @@
         imgEl.classList.add('object-contain');
     }
 
+    scheduleInitialHydration();
+
     window.VanTVDownload = {
         isAndroidNative,
         getTauriInvoke,
@@ -649,6 +997,10 @@
         openExternalUrl,
         downloadVideo,
         cancelVideoDownload,
+        openDownloadManager,
+        hideDownloadManager,
+        toggleDownloadManager,
+        hydrateDownloadsFromRust,
         loadImageFallback
     };
 })();

@@ -909,6 +909,37 @@ pub fn cancel_video_download(task_id: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
+pub fn mark_download_saved(task_id: String, saved_path: String) -> Result<bool, String> {
+    let mut map = DOWNLOAD_TASKS
+        .lock()
+        .map_err(|_| "下载任务锁异常".to_string())?;
+    if let Some(record) = map.get_mut(&task_id) {
+        record.status.status = "completed".to_string();
+        record.status.progress = 100.0;
+        record.status.saved_path = Some(saved_path);
+        record.status.temp_path = None;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+pub fn remove_download_task(task_id: String) -> Result<bool, String> {
+    let mut map = DOWNLOAD_TASKS
+        .lock()
+        .map_err(|_| "下载任务锁异常".to_string())?;
+    if let Some(record) = map.get(&task_id) {
+        let s = record.status.status.as_str();
+        if s == "completed" || s == "failed" || s == "cancelled" {
+            map.remove(&task_id);
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[tauri::command]
 pub async fn cleanup_temp_file(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let cache_downloads = app
         .path()

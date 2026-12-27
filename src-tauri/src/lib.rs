@@ -469,6 +469,8 @@ pub fn run() {
         downloader::get_download_status,
         downloader::list_downloads,
         downloader::cancel_video_download,
+        downloader::mark_download_saved,
+        downloader::remove_download_task,
         downloader::cleanup_temp_file,
         downloader::save_file_desktop,
         downloader::open_external_url,

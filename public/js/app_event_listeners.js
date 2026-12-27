@@ -42,34 +42,35 @@ function setupEventListeners() {
         });
     }
 
-    // 豆瓣API模式开关事件绑定
+    // 豆瓣推薦資料輔助開關事件綁定
+    const doubanToggle = document.getElementById('doubanToggle');
+    if (doubanToggle) {
+        doubanToggle.addEventListener('change', function(e) {
+            const isEnabled = e.target.checked;
+            localStorage.setItem('doubanEnabled', isEnabled ? 'true' : 'false');
+            if (window.VantvData && typeof window.VantvData.clearAllCaches === 'function') {
+                window.VantvData.clearAllCaches();
+            }
+            if (typeof showToast === 'function') {
+                showToast(isEnabled ? '已開啟豆瓣推薦資料輔助' : '已關閉豆瓣推薦資料輔助', 'success');
+            }
+        });
+    }
+
+    // 豆瓣API模式開關事件綁定
     const doubanApiModeToggle = document.getElementById('doubanApiModeToggle');
     if (doubanApiModeToggle) {
         doubanApiModeToggle.addEventListener('change', function(e) {
             const isChecked = e.target.checked;
-            localStorage.setItem('doubanApiMode', isChecked); // Stores "true" or "false" as strings
+            localStorage.setItem('doubanApiMode', isChecked ? 'true' : 'false');
+            sessionStorage.removeItem('homePageState');
 
-            const toggleBg = e.target.nextElementSibling;
-            const toggleDot = toggleBg ? toggleBg.nextElementSibling : null;
-            if (toggleBg && toggleDot) {
-                if (isChecked) {
-                    toggleBg.classList.add('bg-pink-600');
-                    toggleDot.classList.add('translate-x-6');
-                } else {
-                    toggleBg.classList.remove('bg-pink-600');
-                    toggleDot.classList.remove('translate-x-6');
-                }
+            if (window.VantvData && typeof window.VantvData.clearAllCaches === 'function') {
+                window.VantvData.clearAllCaches();
             }
-            sessionStorage.removeItem('homePageState'); 
-
-            for (let i = 0; i < sessionStorage.length; i++) {
-                const key = sessionStorage.key(i);
-                if (key && key.startsWith('douban_api_cache_')) {
-                    sessionStorage.removeItem(key);
-                    i--; 
-                }
+            if (typeof showToast === 'function') {
+                showToast(isChecked ? '已開啟豆瓣進階 API 模式' : '已切換為標準豆瓣 API 模式', 'info');
             }
-            if (typeof showToast === 'function') showToast('豆瓣API模式已更新。相关内容将在下次访问时刷新以应用更改。', 'info'); else console.log('Douban API mode updated.');
         });
     }
 }
