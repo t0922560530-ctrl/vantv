@@ -80,7 +80,7 @@ function initializePageContent() {
         currentEpisodes = []; currentEpisodeIndex = 0; episodesReversed = false;
     }
 
-    document.title = currentVideoTitle + ' - LibreTV播放器';
+    document.title = currentVideoTitle + ' - vantv 播放器';
     const videoTitleElement = document.getElementById('videoTitle');
     if (videoTitleElement) videoTitleElement.textContent = currentVideoTitle;
 
@@ -181,11 +181,35 @@ function playNextEpisode() {
 function copyLinks() {
     // Assumes showToast is global or imported
     const urlParams = new URLSearchParams(window.location.search);
-    const linkUrl = urlParams.get('url') || '';
+    const linkUrl = currentVideoUrl || urlParams.get('url') || '';
     if (linkUrl !== '') {
-        navigator.clipboard.writeText(linkUrl)
-            .then(() => { if(typeof showToast === 'function') showToast('播放链接已复制', 'success'); })
-            .catch(err => { if(typeof showToast === 'function') showToast('复制失败，请检查浏览器权限', 'error'); });
+        if (window.VanTVDownload && typeof window.VanTVDownload.copyText === 'function') {
+            window.VanTVDownload.copyText(linkUrl, '播放链接已复制');
+        } else {
+            navigator.clipboard.writeText(linkUrl)
+                .then(() => { if(typeof showToast === 'function') showToast('播放链接已复制', 'success'); })
+                .catch(err => { if(typeof showToast === 'function') showToast('复制失败，请检查浏览器权限', 'error'); });
+        }
+    } else if (typeof showToast === 'function') {
+        showToast('当前没有可复制的播放链接', 'error');
+    }
+}
+
+function downloadCurrentVideo() {
+    const urlParams = new URLSearchParams(window.location.search);
+    const linkUrl = currentVideoUrl || urlParams.get('url') || '';
+    const title = currentVideoTitle || 'vantv视频';
+    const epLabel = (Array.isArray(currentEpisodes) && currentEpisodes.length > 1)
+        ? `第${(currentEpisodeIndex || 0) + 1}集`
+        : '';
+    if (!linkUrl) {
+        if (typeof showToast === 'function') showToast('当前没有可下载的视频链接', 'error');
+        return;
+    }
+    if (window.VanTVDownload && typeof window.VanTVDownload.downloadVideo === 'function') {
+        window.VanTVDownload.downloadVideo(linkUrl, title, epLabel);
+    } else if (typeof showToast === 'function') {
+        showToast('下载模块未就绪', 'error');
     }
 }
 

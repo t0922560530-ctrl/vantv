@@ -150,7 +150,12 @@ function addVersionInfoToFooter() {
                 const updateBtn = versionElement.querySelector('span');
                 if (updateBtn) {
                     updateBtn.addEventListener('click', () => {
-                        window.open('https://github.com/LibreSpark/LibreTV', '_blank');
+                        const targetUrl = 'https://github.com/KeyRotate/LibreTV-App/releases';
+                        if (window.VanTVDownload && typeof window.VanTVDownload.openExternalUrl === 'function') {
+                            window.VanTVDownload.openExternalUrl(targetUrl);
+                        } else {
+                            window.open(targetUrl, '_blank');
+                        }
                     });
                 }
             }, 100);

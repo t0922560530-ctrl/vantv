@@ -18,7 +18,7 @@ async function importConfig() {
                 reader.readAsText(file);
             });
             const config = JSON.parse(content);
-            if (config.name !== 'LibreTV-Settings') throw '配置文件格式不正确'; // Corrected error throwing
+            if (config.name !== 'LibreTV-Settings' && config.name !== 'vantv-Settings') throw '配置文件格式不正确'; // Corrected error throwing
             
             // sha256 is assumed to be global or in a utility file (e.g., sha256.js)
             if (typeof sha256 !== 'function') {
@@ -84,18 +84,23 @@ async function exportConfig() {
         return;
     }
     config['hash'] = await sha256(JSON.stringify(config['data']));
-    saveStringAsFile(JSON.stringify(config), 'LibreTV-Settings_' + times + '.json');
+    await saveStringAsFile(JSON.stringify(config), 'vantv-Settings_' + times + '.json');
 }
 
 // 将字符串保存为文件
-function saveStringAsFile(content, fileName) {
-    const blob = new Blob([content], { type: 'application/json;charset=utf-8' }); // Changed type to application/json
+async function saveStringAsFile(content, fileName) {
+    if (window.VanTVDownload && typeof window.VanTVDownload.saveTextFile === 'function') {
+        return window.VanTVDownload.saveTextFile(content, fileName, 'application/json;charset=utf-8');
+    }
+    const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
     document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
-    window.URL.revokeObjectURL(url);
+    setTimeout(() => {
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+    }, 1500);
 }

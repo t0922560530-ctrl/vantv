@@ -105,15 +105,24 @@ async function showDetails(id, vod_name, sourceCode) {
         if (parsedEpisodes.length > 0) {
             currentEpisodes = parsedEpisodes.map(ep => ep.url); // currentEpisodes from app_globals.js
             episodesReversed = false; // episodesReversed from app_globals.js
+            window._detailsDownloadMode = false;
+            window._detailsParsedEpisodes = parsedEpisodes;
             modalContent.innerHTML = `
-                <div class="flex justify-end mb-2">
-                    <button onclick="toggleEpisodeOrder('${sourceCode}')" class="px-4 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center space-x-1">
+                <div class="flex flex-wrap justify-end items-center gap-2 mb-2">
+                    <span id="downloadModeHint" class="hidden text-xs text-cyan-400 mr-auto">点击下方集数即可开始下载</span>
+                    <button id="detailsDownloadModeBtn" onclick="toggleDetailsDownloadMode('${sourceCode}')" class="px-3 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition-colors flex items-center space-x-1 text-sm">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+                        </svg>
+                        <span>下载剧集</span>
+                    </button>
+                    <button onclick="toggleEpisodeOrder('${sourceCode}')" class="px-3 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center space-x-1 text-sm">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v3.586L7.707 9.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 10.586V7z" clip-rule="evenodd" />
                         </svg>
                         <span>倒序排列</span>
                     </button>
-                    <button title="批量复制播放链接" onclick="copyLinks()" class="ml-2 px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition">
+                    <button title="批量复制播放链接" onclick="copyLinks()" class="px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
                         </svg>
@@ -142,12 +151,53 @@ async function showDetails(id, vod_name, sourceCode) {
     }
 }
 
+function handleEpisodeItemClick(episodeUrl, vodName, sourceCode, realIndex, episodeLabel) {
+    if (window._detailsDownloadMode) {
+        if (window.VanTVDownload && typeof window.VanTVDownload.downloadVideo === 'function') {
+            window.VanTVDownload.downloadVideo(episodeUrl, vodName, episodeLabel);
+        } else if (typeof showToast === 'function') {
+            showToast('下载模块未就绪', 'error');
+        }
+        return;
+    }
+    if (typeof playVideo === 'function') {
+        playVideo(episodeUrl, vodName, sourceCode, realIndex);
+    } else {
+        console.error('playVideo not defined');
+    }
+}
+
+function toggleDetailsDownloadMode(sourceCode) {
+    window._detailsDownloadMode = !window._detailsDownloadMode;
+    const btn = document.getElementById('detailsDownloadModeBtn');
+    const hint = document.getElementById('downloadModeHint');
+    if (btn) {
+        if (window._detailsDownloadMode) {
+            btn.classList.remove('bg-[#222]', 'border-[#333]');
+            btn.classList.add('bg-cyan-600', 'border-cyan-400');
+            btn.querySelector('span').textContent = '退出下载';
+        } else {
+            btn.classList.remove('bg-cyan-600', 'border-cyan-400');
+            btn.classList.add('bg-[#222]', 'border-[#333]');
+            btn.querySelector('span').textContent = '下载剧集';
+        }
+    }
+    if (hint) {
+        hint.classList.toggle('hidden', !window._detailsDownloadMode);
+    }
+    const episodesGrid = document.getElementById('episodesGrid');
+    if (episodesGrid && window._detailsParsedEpisodes) {
+        episodesGrid.innerHTML = renderEpisodes(currentVideoTitle, sourceCode, window._detailsParsedEpisodes);
+    }
+}
+
 // 辅助函数用于渲染剧集按钮
 function renderEpisodes(vodName, sourceCode, parsedEpisodesArray) {
     if (!parsedEpisodesArray || parsedEpisodesArray.length === 0) return '';
 
     // episodesReversed and currentEpisodes from app_globals.js
     const episodesToRender = episodesReversed ? [...parsedEpisodesArray].reverse() : [...parsedEpisodesArray];
+    const isDlMode = !!window._detailsDownloadMode;
     
     return episodesToRender.map((episodeData, loopIndex) => {
         const originalUrl = episodeData.url;
@@ -156,17 +206,20 @@ function renderEpisodes(vodName, sourceCode, parsedEpisodesArray) {
             realIndex = episodesReversed ? (parsedEpisodesArray.length - 1 - loopIndex) : loopIndex;
         }
 
-        const safeEpisodeUrl = (episodeData.url || '').replace(/"/g, '"');
-        const safeVodName = (vodName || '').replace(/"/g, '"');
+        const safeEpisodeUrl = (episodeData.url || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const safeVodName = (vodName || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
         
-        const displayEpisodeText = `第${loopIndex + 1}集`;
-        const tooltipText = (episodeData.name || displayEpisodeText).replace(/</g, '<').replace(/>/g, '>');
+        const displayEpisodeText = `第${realIndex + 1}集`;
+        const safeLabel = (episodeData.name || displayEpisodeText).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const tooltipText = (episodeData.name || displayEpisodeText).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const btnStyle = isDlMode
+            ? 'px-4 py-2 bg-[#162733] hover:bg-[#1e3a4d] border border-cyan-500/60 text-cyan-200 rounded-lg transition-colors text-center episode-btn truncate'
+            : 'px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors text-center episode-btn truncate';
         
-        // playVideo is expected to be in player_navigation.js
         return `
-            <button id="episode-${realIndex}" onclick="if(typeof playVideo === 'function') playVideo('${safeEpisodeUrl}','${safeVodName}', '${sourceCode}', ${realIndex}); else console.error('playVideo not defined')" 
-                    class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors text-center episode-btn truncate" title="${tooltipText}">
-                ${displayEpisodeText}
+            <button id="episode-${realIndex}" onclick="handleEpisodeItemClick('${safeEpisodeUrl}','${safeVodName}', '${sourceCode}', ${realIndex}, '${safeLabel}')" 
+                    class="${btnStyle}" title="${tooltipText}">
+                ${isDlMode ? '⬇ ' : ''}${displayEpisodeText}
             </button>
         `;
     }).join('');
@@ -177,6 +230,10 @@ function copyLinks() {
     // currentEpisodes and episodesReversed from app_globals.js
     const episodes = episodesReversed ? [...currentEpisodes].reverse() : currentEpisodes;
     const linkList = episodes.join('\r\n');
+    if (window.VanTVDownload && typeof window.VanTVDownload.copyText === 'function') {
+        window.VanTVDownload.copyText(linkList, '播放链接已复制');
+        return;
+    }
     navigator.clipboard.writeText(linkList).then(() => {
         if (typeof showToast === 'function') showToast('播放链接已复制', 'success'); else console.log('Links copied.');
     }).catch(err => {
@@ -189,20 +246,7 @@ function toggleEpisodeOrder(sourceCode) {
     episodesReversed = !episodesReversed; // episodesReversed from app_globals.js
     const episodesGrid = document.getElementById('episodesGrid');
     if (episodesGrid) {
-        // currentVideoTitle from app_globals.js
-        // We need the parsedEpisodes array again to re-render.
-        // This implies showDetails should probably store parsedEpisodes temporarily if not re-fetching.
-        // For now, assuming currentEpisodes (which are just URLs) can be mapped back to names if needed,
-        // or that renderEpisodes can work with just URLs if names are not critical for re-render.
-        // A better approach would be to pass the full parsedEpisodes array to toggleEpisodeOrder or store it.
-        // Let's assume currentEpisodes (URLs) and currentVideoTitle are sufficient for a simplified re-render for now.
-        // To properly re-render with names, we'd need the original parsedEpisodes.
-        // This is a limitation of the current split.
-        // A quick fix: re-parse from currentEpisodes if names are needed, or simplify renderEpisodes.
-        // For now, it will re-render using currentEpisodes (URLs) and generate "第X集" as names.
-        
-        // Re-creating a simplified parsedEpisodes from currentEpisodes for rendering purposes
-        const tempParsedEpisodes = currentEpisodes.map((url, index) => ({ name: `第 ${index + 1} 集`, url: url }));
+        const tempParsedEpisodes = window._detailsParsedEpisodes || currentEpisodes.map((url, index) => ({ name: `第 ${index + 1} 集`, url: url }));
         episodesGrid.innerHTML = renderEpisodes(currentVideoTitle, sourceCode, tempParsedEpisodes);
     }
     

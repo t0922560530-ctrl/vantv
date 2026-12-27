@@ -41,8 +41,14 @@ function initPlayer(videoUrl, sourceCode) {
         hotkey: true, mutex: true, volume: 0.7, screenshot: true, 
         preventClickToggle: false, airplay: true, chromecast: true,
         contextmenu: [
-            { text: '关于 LibreTV', link: 'https://github.com/LibreSpark/LibreTV' },
-            { text: '问题反馈', click: () => window.open('https://github.com/LibreSpark/LibreTV/issues', '_blank') }
+            { text: '关于 vantv', click: () => {
+                if (window.VanTVDownload) window.VanTVDownload.openExternalUrl('https://github.com/KeyRotate/LibreTV-App');
+                else window.open('https://github.com/KeyRotate/LibreTV-App', '_blank');
+            } },
+            { text: '问题反馈', click: () => {
+                if (window.VanTVDownload) window.VanTVDownload.openExternalUrl('https://github.com/KeyRotate/LibreTV-App/issues');
+                else window.open('https://github.com/KeyRotate/LibreTV-App/issues', '_blank');
+            } }
         ],
         video: {
             url: videoUrl,
@@ -124,6 +130,42 @@ function initPlayer(videoUrl, sourceCode) {
             } // Explicitly no comma after customType if it's the last property of video
         } // Explicitly no comma after video if it's the last property of DPlayer options
     });
+
+    // Override DPlayer screenshot button so it saves natively on Android/Desktop instead of broken blob:<a download>
+    (function setupNativeScreenshot() {
+        const cameraBtn = dp && dp.template && dp.template.cameraButton
+            ? dp.template.cameraButton
+            : document.querySelector('#player .dplayer-camera-icon');
+        if (!cameraBtn) return;
+        cameraBtn.addEventListener('click', function (ev) {
+            if (!window.VanTVDownload) return;
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+            try {
+                const videoEl = dp && dp.video;
+                if (!videoEl || !videoEl.videoWidth || !videoEl.videoHeight) {
+                    if (typeof showToast === 'function') showToast('视频画面尚未加载完成，无法截图', 'error');
+                    return;
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = videoEl.videoWidth;
+                canvas.height = videoEl.videoHeight;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+                const dataUrl = canvas.toDataURL('image/png');
+                const safeTitle = (typeof currentVideoTitle !== 'undefined' && currentVideoTitle ? currentVideoTitle : 'vantv')
+                    .replace(/[/\\:*?"<>|]/g, '_')
+                    .slice(0, 40);
+                const fileName = `${safeTitle}_${Date.now()}.png`;
+                window.VanTVDownload.saveDataUrlOrBlob(dataUrl, fileName, 'image/png', 'pictures');
+            } catch (err) {
+                console.error('[vantv] Screenshot failed:', err);
+                if (typeof showToast === 'function') {
+                    showToast('截图失败：该视频源限制跨域画面读取', 'error');
+                }
+            }
+        }, true);
+    })();
 
     dp.on('fullscreen', async () => { /* ... Tauri fullscreen logic ... */ });
     dp.on('fullscreen_cancel', async () => { /* ... Tauri fullscreen_cancel logic ... */ });

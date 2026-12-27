@@ -176,6 +176,18 @@ jobs:
       - name: Initialize Tauri Android project
         run: npx tauri android init -v # Generate Android project files with verbose logging
 
+      - name: Override MainActivity for vantv download bridge
+        run: |
+          SOURCE_ACTIVITY_PATH="src-tauri/mobile/android/app/src/main/java/com/vantv/app/MainActivity.kt"
+          DEST_ACTIVITY_DIR="src-tauri/gen/android/app/src/main/java/com/vantv/app"
+          if [ -f "$SOURCE_ACTIVITY_PATH" ]; then
+            mkdir -p "$DEST_ACTIVITY_DIR"
+            cp "$SOURCE_ACTIVITY_PATH" "$DEST_ACTIVITY_DIR/"
+          fi
+          if [ -f "src-tauri/mobile/android/app/proguard-rules.pro" ]; then
+            cp "src-tauri/mobile/android/app/proguard-rules.pro" "src-tauri/gen/android/app/proguard-rules.pro"
+          fi
+
       - name: Check for Android project directory and src-tauri contents
         run: |
           echo "--- Checking src-tauri/gen directory ---"

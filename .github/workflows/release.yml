@@ -408,11 +408,11 @@ jobs:
           fi
         shell: bash
 
-      - name: Override MainActivity for immersive mode
+      - name: Override MainActivity for immersive mode and Android download bridge
         run: |
-          echo "Overriding MainActivity.kt for immersive mode..."
-          SOURCE_ACTIVITY_PATH="src-tauri/mobile/android/app/src/main/java/com/libretv/app/MainActivity.kt"
-          DEST_ACTIVITY_DIR="src-tauri/gen/android/app/src/main/java/com/libretv/app"
+          echo "Overriding MainActivity.kt for vantv..."
+          SOURCE_ACTIVITY_PATH="src-tauri/mobile/android/app/src/main/java/com/vantv/app/MainActivity.kt"
+          DEST_ACTIVITY_DIR="src-tauri/gen/android/app/src/main/java/com/vantv/app"
           
           if [ -f "$SOURCE_ACTIVITY_PATH" ]; then
             echo "Source MainActivity.kt found. Copying to $DEST_ACTIVITY_DIR"
@@ -423,6 +423,9 @@ jobs:
           else
             echo "::error:: Source MainActivity.kt for override not found at $SOURCE_ACTIVITY_PATH"
             exit 1
+          fi
+          if [ -f "src-tauri/mobile/android/app/proguard-rules.pro" ]; then
+            cp "src-tauri/mobile/android/app/proguard-rules.pro" "src-tauri/gen/android/app/proguard-rules.pro"
           fi
         shell: bash
 

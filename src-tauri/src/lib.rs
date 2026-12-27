@@ -1,3 +1,5 @@
+mod downloader;
+
 use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -462,9 +464,14 @@ pub fn run() {
     // )
     .invoke_handler(tauri::generate_handler![
         make_http_request,
-        search_videos
-        // 如果您有其他 command，请在此处添加，用逗号分隔
-        // e.g., another_command, yet_another_command
+        search_videos,
+        downloader::start_video_download,
+        downloader::get_download_status,
+        downloader::list_downloads,
+        downloader::cancel_video_download,
+        downloader::cleanup_temp_file,
+        downloader::save_file_desktop,
+        downloader::open_external_url
     ])
     .setup(|_app| {
       // 可以在这里执行应用启动时的设置代码
