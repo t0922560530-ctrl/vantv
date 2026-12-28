@@ -388,7 +388,7 @@
                 }
                 return `下載中 ${formatBytes(item.downloaded_bytes)}`;
             case 'merging': return '正在合併影片...';
-            case 'saving': return '正在儲存至系統下載目錄...';
+            case 'saving': return '正在轉檔並儲存至下載專區...';
             case 'completed': return item.saved_path ? `已儲存：${item.saved_path}` : '下載完成';
             case 'cancelled': return '已停止';
             case 'failed': return `失敗：${item.error || '未知錯誤'}`;
@@ -694,8 +694,12 @@
         task.status = 'saving';
         renderDownloadPanel();
 
+        // Allow WebView to paint the "saving / remuxing" status before the native bridge call
+        await new Promise(resolve => setTimeout(resolve, 40));
+
         const tempPathToClean = task.temp_path;
         const invoke = getTauriInvoke();
+        let savedSuccessfully = false;
 
         try {
             const raw = window.AndroidBridge.saveLocalFileToMediaStore(
@@ -706,10 +710,14 @@
             );
             const res = JSON.parse(raw);
             if (res && res.ok) {
+                savedSuccessfully = true;
                 const finalName = res.fileName || task.filename;
+                task.filename = finalName;
+                if (res.mimeType) task.mime_type = res.mimeType;
                 task.status = 'completed';
                 task.progress = 100;
                 task.saved_path = res.path || `Download/vantv/${finalName}`;
+                task.saved_uri = res.uri || '';
                 task.temp_path = null;
                 recordSavedVideoMeta(finalName, {
                     title: task.displayTitle || finalName,
@@ -721,19 +729,22 @@
                         savedPath: task.saved_path
                     }).catch(() => {});
                 }
-                notifyUser(`影片已儲存至 下載/vantv/${finalName}`, 'success');
+                notifyUser(`影片已儲存至 下載專區（${finalName}）`, 'success');
                 dispatchDownloadEvent('vantv:downloads-completed', { task });
             } else {
+                task._finalized = false;
                 task.status = 'failed';
                 task.error = (res && res.error) || '移動至系統下載目錄失敗';
                 notifyUser(`儲存影片失敗：${task.error}`, 'error');
             }
         } catch (e) {
+            task._finalized = false;
             task.status = 'failed';
             task.error = e.message || String(e);
             notifyUser(`儲存影片失敗：${task.error}`, 'error');
         } finally {
-            if (invoke && tempPathToClean) {
+            // Only remove cache temp file when transfer to permanent storage succeeded
+            if (savedSuccessfully && invoke && tempPathToClean) {
                 invoke('cleanup_temp_file', { path: tempPathToClean }).catch(() => {});
             }
             renderDownloadPanel();

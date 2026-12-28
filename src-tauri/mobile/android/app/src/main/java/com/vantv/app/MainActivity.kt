@@ -20,6 +20,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
@@ -278,15 +279,22 @@ class LocalVideoHttpServer(private val context: Context) {
       var pfd: ParcelFileDescriptor? = null
       try {
         val fis: FileInputStream
-        val totalLen: Long
+        var totalLen: Long
         if (entry.isContentUri) {
-          pfd = context.contentResolver.openFileDescriptor(Uri.parse(entry.target), "r")
+          val parsedUri = Uri.parse(entry.target)
+          pfd = context.contentResolver.openFileDescriptor(parsedUri, "r")
           if (pfd == null) {
             sendSimple(out, 404, "File Not Found")
             return
           }
           totalLen = pfd.statSize
           fis = FileInputStream(pfd.fileDescriptor)
+          if (totalLen <= 0L) {
+            totalLen = try { fis.channel.size() } catch (_: Exception) { -1L }
+          }
+          if (totalLen <= 0L) {
+            totalLen = queryContentSize(parsedUri)
+          }
         } else {
           val file = File(entry.target)
           if (!file.exists() || !file.isFile) {
@@ -355,8 +363,18 @@ class LocalVideoHttpServer(private val context: Context) {
             return
           }
 
-          val channel = stream.channel
-          channel.position(start)
+          if (start > 0L) {
+            try {
+              stream.channel.position(start)
+            } catch (_: Exception) {
+              var toSkip = start
+              while (toSkip > 0L) {
+                val skipped = stream.skip(toSkip)
+                if (skipped <= 0L) break
+                toSkip -= skipped
+              }
+            }
+          }
           val buf = ByteArray(64 * 1024)
           var remaining = contentLen
           while (remaining > 0L) {
@@ -373,6 +391,19 @@ class LocalVideoHttpServer(private val context: Context) {
       } finally {
         try { pfd?.close() } catch (_: Exception) {}
       }
+    }
+  }
+
+  private fun queryContentSize(uri: Uri): Long {
+    return try {
+      context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+          val idx = c.getColumnIndex(OpenableColumns.SIZE)
+          if (idx >= 0 && !c.isNull(idx)) c.getLong(idx) else -1L
+        } else -1L
+      } ?: -1L
+    } catch (_: Exception) {
+      -1L
     }
   }
 
@@ -503,7 +534,11 @@ object TsToMp4Remuxer {
         bufferInfo.offset = 0
         bufferInfo.size = sampleSize
         bufferInfo.presentationTimeUs = normPts
-        bufferInfo.flags = extractor.sampleFlags
+        bufferInfo.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+          MediaCodec.BUFFER_FLAG_KEY_FRAME
+        } else {
+          0
+        }
 
         muxer.writeSampleData(dstTrack, buffer, bufferInfo)
         writtenSamples++
@@ -607,6 +642,35 @@ class AndroidDownloadBridge(
     }
   }
 
+  private fun isAppOwnedPath(file: File): Boolean {
+    return try {
+      val srcCanonical = file.canonicalPath
+      val roots = mutableListOf<String>()
+      listOfNotNull(
+        activity.cacheDir,
+        activity.externalCacheDir,
+        activity.filesDir,
+        activity.getExternalFilesDir(null),
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) activity.dataDir else null
+      ).forEach { dir ->
+        try { roots.add(dir.canonicalPath) } catch (_: Exception) {}
+      }
+      try {
+        activity.externalCacheDirs?.filterNotNull()?.forEach { roots.add(it.canonicalPath) }
+      } catch (_: Exception) {}
+      try {
+        activity.getExternalFilesDirs(null)?.filterNotNull()?.forEach { roots.add(it.canonicalPath) }
+      } catch (_: Exception) {}
+
+      if (roots.any { root -> srcCanonical == root || srcCanonical.startsWith("$root/") }) {
+        return true
+      }
+      srcCanonical.contains("/${activity.packageName}/")
+    } catch (_: Exception) {
+      false
+    }
+  }
+
   @JavascriptInterface
   fun saveLocalFileToMediaStore(
     sourcePath: String,
@@ -623,12 +687,10 @@ class AndroidDownloadBridge(
           put("error", "暫存下載檔案不存在")
         }.toString()
       }
-      val cacheRoot = activity.cacheDir.canonicalPath
-      val srcCanonical = srcFile.canonicalPath
-      if (!srcCanonical.startsWith(cacheRoot)) {
+      if (!isAppOwnedPath(srcFile)) {
         return JSONObject().apply {
           put("ok", false)
-          put("error", "無效的暫存檔案路徑")
+          put("error", "無效的暫存檔案路徑 (${srcFile.parent})")
         }.toString()
       }
 
@@ -639,7 +701,8 @@ class AndroidDownloadBridge(
       // Automatically remux MPEG-2 TS -> universal MP4 so videos play natively inside VANTV & Gallery
       val isTs = safeName.lowercase(Locale.ROOT).endsWith(".ts") || effectiveMime.equals("video/mp2t", ignoreCase = true)
       if (isTs && !targetType.equals("pictures", ignoreCase = true)) {
-        val candidateMp4 = File(srcFile.parentFile, "${srcFile.nameWithoutExtension}_remux.mp4")
+        val remuxDir = File(activity.cacheDir, "remux_tmp").apply { mkdirs() }
+        val candidateMp4 = File(remuxDir, "${System.currentTimeMillis()}_${srcFile.nameWithoutExtension}.mp4")
         if (TsToMp4Remuxer.remuxFile(srcFile, candidateMp4)) {
           remuxedTemp = candidateMp4
           fileToSave = candidateMp4
@@ -653,9 +716,29 @@ class AndroidDownloadBridge(
       }
 
       val fileSize = fileToSave.length()
-      val result = FileInputStream(fileToSave).use { input ->
-        saveStreamToStorage(input, safeName, effectiveMime, targetType)
+      val result = try {
+        FileInputStream(fileToSave).use { input ->
+          saveStreamToStorage(input, safeName, effectiveMime, targetType)
+        }
+      } catch (_: Exception) {
+        // Fallback to app-specific external downloads folder if MediaStore rejects on a specific OEM ROM
+        val envDir = if (targetType.equals("pictures", ignoreCase = true)) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS
+        val fallbackDir = File(activity.getExternalFilesDir(envDir) ?: activity.filesDir, "vantv").apply { mkdirs() }
+        val destFile = ensureUniqueFile(fallbackDir, safeName)
+        FileInputStream(fileToSave).use { input ->
+          FileOutputStream(destFile).use { out ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+              val n = input.read(buf)
+              if (n == -1) break
+              out.write(buf, 0, n)
+            }
+            out.flush()
+          }
+        }
+        Pair(destFile.absolutePath, Uri.fromFile(destFile).toString())
       }
+
       // Clean up cache temp files after successful transfer
       srcFile.delete()
       remuxedTemp?.delete()
@@ -745,88 +828,114 @@ class AndroidDownloadBridge(
     }
   }
 
+  private fun queryMediaStoreCollection(
+    collection: Uri,
+    outList: MutableList<JSONObject>,
+    seenKeys: MutableSet<String>
+  ) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    try {
+      val resolver = activity.contentResolver
+      val projection = arrayOf(
+        MediaStore.MediaColumns._ID,
+        MediaStore.MediaColumns.DISPLAY_NAME,
+        MediaStore.MediaColumns.SIZE,
+        MediaStore.MediaColumns.MIME_TYPE,
+        MediaStore.MediaColumns.DATE_MODIFIED,
+        MediaStore.MediaColumns.DATE_ADDED,
+        MediaStore.MediaColumns.RELATIVE_PATH,
+        MediaStore.MediaColumns.IS_PENDING
+      )
+      val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND (${MediaStore.MediaColumns.IS_PENDING} = 0 OR ${MediaStore.MediaColumns.IS_PENDING} IS NULL)"
+      val selectionArgs = arrayOf("%vantv%")
+      val sortOrder = "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+
+      resolver.query(collection, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
+        val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+        val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+        val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+        val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+        val modCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+        val addCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+        val relCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
+
+        while (cursor.moveToNext()) {
+          val id = cursor.getLong(idCol)
+          val name = cursor.getString(nameCol) ?: continue
+          val size = cursor.getLong(sizeCol)
+          val mime = cursor.getString(mimeCol)
+          if (size <= 0L || !isVideoFile(name, mime)) continue
+
+          val dedupKey = "${name.lowercase(Locale.ROOT)}|$size"
+          if (!seenKeys.add(dedupKey)) continue
+
+          val modSec = cursor.getLong(modCol)
+          val addSec = cursor.getLong(addCol)
+          val modifiedMs = (if (modSec > 0) modSec else addSec) * 1000L
+          val relPath = (cursor.getString(relCol) ?: "${Environment.DIRECTORY_DOWNLOADS}/vantv/").trimEnd('/')
+          val contentUri = ContentUris.withAppendedId(collection, id).toString()
+
+          outList.add(JSONObject().apply {
+            put("id", contentUri)
+            put("name", name)
+            put("path", "$relPath/$name")
+            put("uri", contentUri)
+            put("size", size)
+            put("modifiedMs", modifiedMs)
+            put("mimeType", guessVideoMime(name, mime))
+          })
+        }
+      }
+    } catch (_: Exception) {
+      // Ignore collection query errors on specific OEM ROMs
+    }
+  }
+
   @JavascriptInterface
   fun listDownloadedVideos(): String {
     return try {
       val items = mutableListOf<JSONObject>()
+      val seenKeys = mutableSetOf<String>()
 
+      // 1. Query MediaStore.Downloads & MediaStore.Video (Android 10+)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        val resolver = activity.contentResolver
-        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-        val projection = arrayOf(
-          MediaStore.MediaColumns._ID,
-          MediaStore.MediaColumns.DISPLAY_NAME,
-          MediaStore.MediaColumns.SIZE,
-          MediaStore.MediaColumns.MIME_TYPE,
-          MediaStore.MediaColumns.DATE_MODIFIED,
-          MediaStore.MediaColumns.DATE_ADDED,
-          MediaStore.MediaColumns.RELATIVE_PATH,
-          MediaStore.MediaColumns.IS_PENDING
-        )
-        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
-        val selectionArgs = arrayOf("${Environment.DIRECTORY_DOWNLOADS}/vantv%")
-        val sortOrder = "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
-
-        resolver.query(collection, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
-          val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-          val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
-          val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
-          val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
-          val modCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
-          val addCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
-          val relCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
-
-          while (cursor.moveToNext()) {
-            val id = cursor.getLong(idCol)
-            val name = cursor.getString(nameCol) ?: continue
-            val size = cursor.getLong(sizeCol)
-            val mime = cursor.getString(mimeCol)
-            if (size <= 0L || !isVideoFile(name, mime)) continue
-
-            val modSec = cursor.getLong(modCol)
-            val addSec = cursor.getLong(addCol)
-            val modifiedMs = (if (modSec > 0) modSec else addSec) * 1000L
-            val relPath = (cursor.getString(relCol) ?: "${Environment.DIRECTORY_DOWNLOADS}/vantv/").trimEnd('/')
-            val contentUri = ContentUris.withAppendedId(collection, id).toString()
-
-            items.add(JSONObject().apply {
-              put("id", contentUri)
-              put("name", name)
-              put("path", "$relPath/$name")
-              put("uri", contentUri)
-              put("size", size)
-              put("modifiedMs", modifiedMs)
-              put("mimeType", guessVideoMime(name, mime))
-            })
-          }
-        }
-      } else {
-        val dirs = mutableListOf<File>()
-        @Suppress("DEPRECATION")
-        val publicDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "vantv")
-        if (publicDir.exists() && publicDir.isDirectory) dirs.add(publicDir)
-        val appDir = File(activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "vantv")
-        if (appDir.exists() && appDir.isDirectory && appDir.canonicalPath != publicDir.canonicalPath) {
-          dirs.add(appDir)
-        }
-
-        val files = dirs.flatMap { it.listFiles()?.toList() ?: emptyList() }
-          .filter { it.isFile && it.length() > 0L && isVideoFile(it.name, null) }
-          .sortedByDescending { it.lastModified() }
-
-        for (file in files) {
-          items.add(JSONObject().apply {
-            put("id", file.absolutePath)
-            put("name", file.name)
-            put("path", file.absolutePath)
-            put("uri", Uri.fromFile(file).toString())
-            put("size", file.length())
-            put("modifiedMs", file.lastModified())
-            put("mimeType", guessVideoMime(file.name, null))
-          })
-        }
+        queryMediaStoreCollection(MediaStore.Downloads.EXTERNAL_CONTENT_URI, items, seenKeys)
+        queryMediaStoreCollection(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, items, seenKeys)
       }
 
+      // 2. Also scan app-private & public Download/vantv directories (catches fallback & Android <= 9)
+      val dirs = mutableListOf<File>()
+      val seenDirs = mutableSetOf<String>()
+      fun addDirIfValid(d: File?) {
+        if (d != null && d.exists() && d.isDirectory) {
+          val c = try { d.canonicalPath } catch (_: Exception) { d.absolutePath }
+          if (seenDirs.add(c)) dirs.add(d)
+        }
+      }
+      addDirIfValid(activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { File(it, "vantv") })
+      addDirIfValid(File(activity.filesDir, "vantv"))
+      @Suppress("DEPRECATION")
+      addDirIfValid(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "vantv"))
+
+      val files = dirs.flatMap { it.listFiles()?.toList() ?: emptyList() }
+        .filter { it.isFile && it.length() > 0L && isVideoFile(it.name, null) }
+        .sortedByDescending { it.lastModified() }
+
+      for (file in files) {
+        val dedupKey = "${file.name.lowercase(Locale.ROOT)}|${file.length()}"
+        if (!seenKeys.add(dedupKey)) continue
+        items.add(JSONObject().apply {
+          put("id", file.absolutePath)
+          put("name", file.name)
+          put("path", file.absolutePath)
+          put("uri", Uri.fromFile(file).toString())
+          put("size", file.length())
+          put("modifiedMs", file.lastModified())
+          put("mimeType", guessVideoMime(file.name, null))
+        })
+      }
+
+      items.sortByDescending { it.optLong("modifiedMs", 0L) }
       val arr = JSONArray()
       items.forEach { arr.put(it) }
       JSONObject().apply {
@@ -918,7 +1027,8 @@ class AndroidDownloadBridge(
         @Suppress("DEPRECATION")
         val allowedRoots = listOfNotNull(
           File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "vantv").canonicalPath,
-          activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { File(it, "vantv").canonicalPath }
+          activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { File(it, "vantv").canonicalPath },
+          File(activity.filesDir, "vantv").canonicalPath
         )
         if (allowedRoots.any { root -> canonTarget.startsWith(root) } && file.exists() && file.isFile) {
           deleted = file.delete()

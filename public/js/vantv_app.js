@@ -1768,6 +1768,7 @@
 
     let activeOfflineItem = null;
     let offlinePosTimer = null;
+    let offlineFsListener = null;
     const OFFLINE_SPEEDS = [1, 1.25, 1.5, 2, 0.75];
 
     function saveOfflinePlaybackPosition() {
@@ -1789,6 +1790,10 @@
         if (offlinePosTimer) {
             clearInterval(offlinePosTimer);
             offlinePosTimer = null;
+        }
+        if (offlineFsListener) {
+            document.removeEventListener('fullscreenchange', offlineFsListener);
+            offlineFsListener = null;
         }
         if (document.fullscreenElement && document.exitFullscreen) {
             document.exitFullscreen().catch(() => {});
@@ -1948,7 +1953,8 @@
                 window.VanTVDownload.setScreenOrientation('auto');
             }
         };
-        document.addEventListener('fullscreenchange', onFsChange);
+        offlineFsListener = onFsChange;
+        document.addEventListener('fullscreenchange', offlineFsListener);
         video.addEventListener('pause', saveOfflinePlaybackPosition);
         offlinePosTimer = setInterval(saveOfflinePlaybackPosition, 3000);
     }
