@@ -177,46 +177,118 @@ function initPlayer(videoUrl, sourceCode) {
         document.getElementById('error').style.display = 'none';
         videoHasEnded = false;
 
+        let restoredProgress = false;
         const urlParams = new URLSearchParams(window.location.search);
-        const savedPosition = parseInt(urlParams.get('position') || '0');
+        const savedPosition = parseInt(urlParams.get('position') || '0', 10);
         if (savedPosition > 10 && dp && dp.video && dp.video.duration > 0 && savedPosition < dp.video.duration - 2) {
-            dp.seek(savedPosition); 
-            if(typeof showPositionRestoreHint === 'function') showPositionRestoreHint(savedPosition);
+            dp.seek(savedPosition);
+            restoredProgress = true;
+            if (typeof showPositionRestoreHint === 'function') showPositionRestoreHint(savedPosition);
         } else {
             try {
-                const progressKey = 'videoProgress_' + currentVideoUrl;
-                const progressStr = localStorage.getItem(progressKey);
+                const encodedKey = (typeof getVideoId === 'function') ? ('videoProgress_' + getVideoId()) : '';
+                const rawKey = 'videoProgress_' + currentVideoUrl;
+                const progressStr = (encodedKey && localStorage.getItem(encodedKey)) || localStorage.getItem(rawKey);
                 if (progressStr && dp && dp.video && dp.video.duration > 0) {
                     const progress = JSON.parse(progressStr);
                     if (progress && typeof progress.position === 'number' && progress.position > 10 && progress.position < dp.video.duration - 2) {
-                        dp.seek(progress.position); 
-                        if(typeof showPositionRestoreHint === 'function') showPositionRestoreHint(progress.position);
+                        dp.seek(progress.position);
+                        restoredProgress = true;
+                        if (typeof showPositionRestoreHint === 'function') showPositionRestoreHint(progress.position);
                     }
                 }
             } catch (e) { /* ignore */ }
         }
-        
+
+        // Auto-skip intro only when starting from the beginning (never override resumed progress)
+        if (!restoredProgress && typeof isAutoSkipIntroEnabled === 'function' && isAutoSkipIntroEnabled()) {
+            if (typeof skipVideoIntro === 'function') {
+                skipVideoIntro(true);
+            }
+        }
+
+        // Apply saved playback speed across episodes
+        if (typeof applyPreferredPlaybackSpeed === 'function') {
+            applyPreferredPlaybackSpeed();
+        }
+
         // Enhanced autoplay logic
         if (autoplayEnabled && dp && dp.video && dp.video.paused) {
             console.log('[PlayerJS] loadedmetadata: Attempting dp.play() due to autoplayEnabled.');
             dp.play().catch(e => {
                 console.warn("Autoplay attempt on loadedmetadata failed. This might be due to browser policy requiring user interaction.", e);
-                // Optionally, you could show a "Click to play" button if autoplay is blocked.
             });
         }
 
-        if(typeof setupProgressBarPreciseClicks === 'function') setupProgressBarPreciseClicks();
+        if (typeof setupProgressBarPreciseClicks === 'function') setupProgressBarPreciseClicks();
         setTimeout(saveToHistory, 3000);
         startProgressSaveInterval();
     });
 
-    dp.on('error', function() { /* ... DPlayer error handling ... */ });
+    dp.on('error', function() {
+        if (!hlsPlaybackStarted && !errorDisplayedGlobal) {
+            errorDisplayedGlobal = true;
+            if (typeof showError === 'function') showError('影片載入失敗，請切換其他片源或稍後再試');
+        }
+    });
     setupLongPressSpeedControl();
-    dp.on('seeking', function() { /* ... seeking logic ... */ });
-    dp.on('seeked', function() { /* ... seeked logic ... */ });
-    dp.on('ended', function() { /* ... ended logic ... */ });
+    dp.on('seeking', function() { isUserSeeking = true; });
+    dp.on('seeked', function() { isUserSeeking = false; });
+    dp.on('ended', function() {
+        if (videoHasEnded) return;
+        videoHasEnded = true;
+        if (typeof clearVideoProgress === 'function') clearVideoProgress();
+        if (autoplayEnabled && Array.isArray(currentEpisodes) && currentEpisodeIndex < currentEpisodes.length - 1) {
+            if (typeof showToast === 'function') {
+                showToast(`即將自動播放第 ${currentEpisodeIndex + 2} 集`, 'info');
+            }
+            setTimeout(() => {
+                if (typeof playNextEpisode === 'function') playNextEpisode();
+            }, 800);
+        }
+    });
     dp.on('timeupdate', function() { if (dp.video && dp.duration > 0 && isUserSeeking && dp.video.currentTime > dp.video.duration * 0.95) videoHasEnded = false; });
-    dp.on('playing', () => { if(dp.video) dp.video.addEventListener('dblclick', () => dp.fullScreen.toggle()); });
+
+    // Double-tap left/right edge for -10s / +10s seek (works on mobile & fullscreen), middle double-click toggles fullscreen
+    if (dp.video) {
+        let lastTouchSeekAt = 0;
+        dp.video.addEventListener('dblclick', function(ev) {
+            if (Date.now() - lastTouchSeekAt < 450) return;
+            const rect = dp.video.getBoundingClientRect();
+            const relX = rect.width > 0 ? (ev.clientX - rect.left) / rect.width : 0.5;
+            if (relX < 0.32 && typeof seekVideoRelative === 'function') {
+                ev.preventDefault();
+                seekVideoRelative(-10);
+            } else if (relX > 0.68 && typeof seekVideoRelative === 'function') {
+                ev.preventDefault();
+                seekVideoRelative(10);
+            } else {
+                dp.fullScreen.toggle();
+            }
+        });
+
+        let lastTapTime = 0;
+        let lastTapSide = '';
+        dp.video.addEventListener('touchend', function(ev) {
+            if (!ev.changedTouches || ev.changedTouches.length !== 1) return;
+            const now = Date.now();
+            const touch = ev.changedTouches[0];
+            const rect = dp.video.getBoundingClientRect();
+            const relX = rect.width > 0 ? (touch.clientX - rect.left) / rect.width : 0.5;
+            const side = relX < 0.32 ? 'left' : (relX > 0.68 ? 'right' : 'center');
+            if (side !== 'center' && side === lastTapSide && (now - lastTapTime) < 320) {
+                lastTapTime = 0;
+                lastTapSide = '';
+                lastTouchSeekAt = now;
+                if (typeof seekVideoRelative === 'function') {
+                    seekVideoRelative(side === 'right' ? 10 : -10);
+                }
+            } else {
+                lastTapTime = now;
+                lastTapSide = side;
+            }
+        }, { passive: true });
+    }
 
     // Function to add custom video view mode settings
     function addCustomVideoViewSettings(playerInstance) {

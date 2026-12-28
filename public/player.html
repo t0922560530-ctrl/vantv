@@ -70,17 +70,58 @@
             </div>
         </div>
 
-        <!-- 集数导航 -->
+        <!-- 快速控制列：快退/快進、跳過片頭、自動跳片頭、倍速 -->
         <div class="player-container">
-            <div class="flex justify-between items-center my-4">
-                <button onclick="playPreviousEpisode()" id="prevButton" class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors">
+            <div class="mt-3 p-2.5 rounded-xl bg-[#0d1526] border border-slate-700/50 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" onclick="seekVideoRelative(-10)" title="倒退 10 秒"
+                            class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[#13203b] hover:bg-blue-600/40 border border-slate-700/70 text-slate-100 transition active:scale-95">
+                        ⏪ -10s
+                    </button>
+                    <button type="button" onclick="seekVideoRelative(10)" title="快進 10 秒"
+                            class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[#13203b] hover:bg-blue-600/40 border border-slate-700/70 text-slate-100 transition active:scale-95">
+                        +10s ⏩
+                    </button>
+                    <button type="button" onclick="seekVideoRelative(30)" title="快進 30 秒"
+                            class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[#13203b] hover:bg-blue-600/40 border border-slate-700/70 text-sky-300 transition active:scale-95">
+                        +30s ⏩
+                    </button>
+                    <button type="button" id="skipIntroBtn" onclick="skipVideoIntro()" title="一鍵跳過片頭"
+                            class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600/85 hover:bg-blue-600 border border-blue-400/50 text-white transition active:scale-95">
+                        ⏭ 跳過片頭
+                    </button>
+                    <select id="skipIntroDuration" onchange="updateSkipIntroDuration(this.value)" title="設定片頭長度"
+                            class="px-2 py-1.5 text-xs rounded-lg bg-[#0b1222] border border-slate-700/80 text-slate-200 focus:outline-none focus:border-sky-400">
+                        <option value="60">60秒</option>
+                        <option value="90" selected>90秒</option>
+                        <option value="120">120秒</option>
+                        <option value="150">150秒</option>
+                    </select>
+                </div>
+                <div class="flex items-center gap-2 ml-auto">
+                    <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none" title="每集從頭開始播放時自動跳過片頭">
+                        <input type="checkbox" id="autoSkipIntroToggle" onchange="toggleAutoSkipIntro(this.checked)" class="rounded border-slate-600 bg-slate-800 text-sky-500">
+                        <span>自動跳片頭</span>
+                    </label>
+                    <button type="button" id="quickSpeedBtn" onclick="cyclePlaybackSpeed()" title="切換播放速度"
+                            class="px-2.5 py-1.5 text-xs font-bold rounded-lg bg-[#13203b] hover:bg-slate-700 border border-slate-700/80 text-sky-300 transition">
+                        1x
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 集數導覽 -->
+        <div class="player-container">
+            <div class="flex justify-between items-center my-3">
+                <button onclick="playPreviousEpisode()" id="prevButton" class="px-4 py-2 bg-[#0d1526] hover:bg-[#13203b] border border-slate-700/60 rounded-lg transition-colors">
                     <svg class="w-5 h-5 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
                     </svg>
                     上一集
                 </button>
-                <span class="text-gray-400" id="episodeInfo">加载中...</span>
-                <button onclick="playNextEpisode()" id="nextButton" class="px-4 py-2 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors">
+                <span class="text-slate-300 text-sm" id="episodeInfo">載入中...</span>
+                <button onclick="playNextEpisode()" id="nextButton" class="px-4 py-2 bg-[#0d1526] hover:bg-[#13203b] border border-slate-700/60 rounded-lg transition-colors">
                     下一集
                     <svg class="w-5 h-5 inline-block" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
@@ -89,48 +130,52 @@
             </div>
         </div>
 
-        <!-- 添加自动播放开关和排序按钮 -->
+        <!-- 自動連播與功能按鈕 -->
         <div class="player-container mb-2">
             <div class="flex flex-wrap justify-end items-center gap-2">
-                <!-- 自动连播开关 - 分组到左边 -->
+                <!-- 自動連播開關 -->
                 <div class="flex items-center gap-1 flex-shrink-0 mr-auto">
-                    <span class="text-gray-400 text-sm whitespace-nowrap">自动连播</span>
+                    <span class="text-slate-400 text-sm whitespace-nowrap">自動連播</span>
                     <label class="switch">
                         <input type="checkbox" id="autoplayToggle">
                         <span class="slider"></span>
                     </label>
                 </div>
-                
-                <!-- 把各种功能按钮放在右侧 - 在小屏幕上各自占一行 -->
+
+                <!-- 功能按鈕 -->
                 <div class="flex flex-wrap justify-end gap-2">
-                    <!-- 下载当前视频按钮 -->
-                    <button id="downloadVideoBtn" title="下载当前视频" onclick="downloadCurrentVideo()" class="px-3 py-1 bg-cyan-600/80 hover:bg-cyan-600 border border-cyan-500/60 text-white rounded-lg transition-colors flex items-center space-x-1 flex-shrink-0">
+                    <!-- 下載目前影片按鈕 -->
+                    <button id="downloadVideoBtn" title="下載目前影片（支援背景下載）" onclick="downloadCurrentVideo()" class="px-3 py-1 bg-blue-600/90 hover:bg-blue-600 border border-sky-400/50 text-white rounded-lg transition-colors flex items-center space-x-1 flex-shrink-0 text-sm">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
                         </svg>
-                        <span>下载视频</span>
+                        <span>下載影片</span>
                     </button>
 
-                    <!-- 倒序排列按钮 -->
-                    <button onclick="toggleEpisodeOrder()" class="px-3 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center space-x-1 flex-shrink-0">
+                    <!-- 前往下載專區 -->
+                    <button type="button" title="前往下載專區查看背景下載與離線影片" onclick="if(window.VanTVDownload) window.VanTVDownload.goToDownloadsPage()" class="px-2.5 py-1 bg-[#0d1526] hover:bg-[#13203b] border border-slate-700/70 text-sky-300 rounded-lg transition-colors flex items-center space-x-1 flex-shrink-0 text-sm">
+                        <span>下載專區</span>
+                    </button>
+
+                    <!-- 倒序排列按鈕 -->
+                    <button onclick="toggleEpisodeOrder()" class="px-3 py-1 bg-[#0d1526] hover:bg-[#13203b] border border-slate-700/70 rounded-lg transition-colors flex items-center space-x-1 flex-shrink-0 text-sm">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" id="orderIcon" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v3.586L7.707 9.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 10.586V7z" clip-rule="evenodd" />
                         </svg>
                         <span id="orderText">倒序排列</span>
                     </button>
-                    
-                    <!-- 复制链接按钮 -->
-                    <button title="复制播放链接" onclick="copyLinks()" class="px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition">
+
+                    <!-- 複製連結按鈕 -->
+                    <button title="複製播放連結" onclick="copyLinks()" class="px-2 py-1 bg-[#0d1526] hover:bg-[#13203b] border border-slate-700/70 text-white rounded-lg transition">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 012-2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
                         </svg>
                     </button>
-                    
-                    <!-- 锁定控制按钮 - 始终显示在最右侧 -->
-                    <button id="lockToggle" onclick="toggleControlsLock()" title="锁定控制" 
-                            class="px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition flex-shrink-0">
+
+                    <!-- 鎖定控制按鈕 -->
+                    <button id="lockToggle" onclick="toggleControlsLock()" title="鎖定控制" 
+                            class="px-2 py-1 bg-[#0d1526] hover:bg-[#13203b] border border-slate-700/70 text-white rounded-lg transition flex-shrink-0">
                         <svg id="lockIcon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <!-- 默认状态：未锁图标 -->
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                 d="M15 11V7a3 3 0 00-6 0v4m-3 4h12v6H6v-6z" />
                         </svg>
@@ -139,18 +184,17 @@
             </div>
         </div>
 
-        <!-- 集数网格 -->
+        <!-- 集數網格 -->
         <div class="player-container">
             <div class="episode-grid" id="episodesGrid">
                 <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2" id="episodesList">
-                    <!-- 集数将在这里动态加载 -->
-                    <div class="col-span-full text-center text-gray-400 py-8">加载中...</div>
+                    <div class="col-span-full text-center text-gray-400 py-8">載入中...</div>
                 </div>
             </div>
         </div>
     </main>
 
-    <!-- 添加快捷键提示元素 -->
+    <!-- 快捷鍵提示元素 -->
     <div class="shortcut-hint" id="shortcutHint">
         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" id="shortcutIcon">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
@@ -158,8 +202,8 @@
         <span id="shortcutText"></span>
     </div>
 
-    <!-- 页脚区域 -->
-    <footer class="footer mt-2 py-6 border-t border-[#333] bg-[#0a0a0a]">
+    <!-- 頁腳區域 -->
+    <footer class="footer mt-2 py-6 pb-20 border-t border-slate-800 bg-[#070b14]">
         <div class="container mx-auto px-4">
             <div class="flex flex-col md:flex-row justify-between items-center">
                 <div class="mb-4 md:mb-0">
@@ -167,54 +211,23 @@
                         <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
                         </svg>
-                        <span class="gradient-text font-bold">vantv</span>
+                        <span class="gradient-text font-bold">VANTV</span>
                     </div>
-                    <p class="text-gray-500 text-sm mt-2 text-center md:text-left">© 2025 vantv - 自由观影，畅享精彩</p>
+                    <p class="text-slate-500 text-sm mt-2 text-center md:text-left">© 2026 VANTV — 沉浸式影視串流平台</p>
                 </div>
-                
+
                 <div class="text-center md:text-right">
-                    <p class="text-gray-500 text-sm max-w-md">
-                        免责声明：本站仅为视频搜索工具，不存储、上传或分发任何视频内容。
-                        所有视频均来自第三方API接口。如有侵权，请联系相关内容提供方。
+                    <p class="text-slate-500 text-sm max-w-md">
+                        免責聲明：本應用程式僅為影片搜尋與播放工具，不儲存、上傳或分發任何第三方影片內容。
                     </p>
                     <div class="mt-2 flex justify-center md:justify-end space-x-4">
-                        <a href="about.html" class="text-gray-400 hover:text-white text-sm transition-colors">关于我们</a>
-                        <a href="privacy.html" class="text-gray-400 hover:text-white text-sm transition-colors">隐私政策</a>
-                        <a href="https://www.unicef.org/zh" target="_blank" rel="noopener" class="text-blue-400 hover:text-blue-300 text-sm transition-colors">捐赠</a>
+                        <a href="about.html" class="text-slate-400 hover:text-white text-sm transition-colors">關於我們</a>
+                        <a href="privacy.html" class="text-slate-400 hover:text-white text-sm transition-colors">隱私政策</a>
                     </div>
                 </div>
             </div>
         </div>
     </footer>
-
-    <!-- Mobile Bottom Navigation Bar -->
-    <nav id="mobileBottomNav" class="fixed bottom-0 left-0 right-0 bg-[#1a1a1a] border-t border-[#333] flex justify-around items-center h-16 z-50 md:hidden">
-        <button onclick="goHomeAndClosePlayer(event)" class="flex flex-col items-center justify-center text-gray-400 hover:text-white active:text-pink-600 transition-colors p-2 flex-1">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg>
-            <span class="text-xs">首页</span>
-        </button>
-        <button onclick="playPreviousEpisode()" class="flex flex-col items-center justify-center text-gray-400 hover:text-white active:text-pink-600 transition-colors p-2 flex-1">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
-            <span class="text-xs">上一集</span>
-        </button>
-        <button onclick="playNextEpisode()" class="flex flex-col items-center justify-center text-gray-400 hover:text-white active:text-pink-600 transition-colors p-2 flex-1">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
-            <span class="text-xs">下一集</span>
-        </button>
-        <button onclick="downloadCurrentVideo()" class="flex flex-col items-center justify-center text-cyan-400 hover:text-cyan-300 active:text-pink-600 transition-colors p-2 flex-1">
-            <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"></path>
-            </svg>
-            <span class="text-xs">下载</span>
-        </button>
-        <button onclick="toggleControlsLock()" id="mobileLockToggle" class="flex flex-col items-center justify-center text-gray-400 hover:text-white active:text-pink-600 transition-colors p-2 flex-1">
-            <svg id="mobileLockIcon" class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <!-- Unlocked icon path -->
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11V7a3 3 0 00-6 0v4m-3 4h12v6H6v-6z"></path>
-            </svg>
-            <span class="text-xs" id="mobileLockText">锁定</span>
-        </button>
-    </nav>
 
     <!-- 引入纯 JS sha256（HTTP 下依然可用） -->
     <script src="libs/sha256.min.js"></script>

@@ -144,6 +144,7 @@
             case 'country': base = param ? `/country/${encodeURIComponent(param)}` : '/country'; break;
             case 'ranking': base = '/ranking'; break;
             case 'mylist': base = '/mylist'; break;
+            case 'downloads': base = '/downloads'; break;
             case 'search': base = '/search'; break;
             case 'settings': base = '/settings'; break;
             default: base = '/'; break;
@@ -182,7 +183,8 @@
                 settings: { page: 'settings', param: '' },
                 movies: { page: 'movies', param: '' },
                 series: { page: 'series', param: '' },
-                mylist: { page: 'mylist', param: '' }
+                mylist: { page: 'mylist', param: '' },
+                downloads: { page: 'downloads', param: '' }
             };
             if (tabMap[legacyTab]) {
                 return { ...tabMap[legacyTab], query: {} };
@@ -202,6 +204,7 @@
         if (clean.startsWith('/country/')) return { page: 'country', param: decodeURIComponent(clean.slice('/country/'.length)), query };
         if (clean === '/ranking') return { page: 'ranking', param: '', query };
         if (clean === '/mylist') return { page: 'mylist', param: '', query };
+        if (clean === '/downloads') return { page: 'downloads', param: '', query };
         if (clean === '/search') return { page: 'search', param: '', query };
         if (clean === '/settings') return { page: 'settings', param: '', query };
         return { page: 'home', param: '', query };
@@ -1417,6 +1420,7 @@
                 <div class="v2-tabs mb-5">
                     <button type="button" class="v2-tab ${myListState.tab === 'mylist' ? 'active' : ''}" onclick="VantvApp.setMyListTab('mylist')">我的片單 (${savedItems.length})</button>
                     <button type="button" class="v2-tab ${myListState.tab === 'history' ? 'active' : ''}" onclick="VantvApp.setMyListTab('history')">觀看歷史</button>
+                    <button type="button" class="v2-tab" onclick="VantvApp.navigate('downloads')">⬇ 下載專區</button>
                 </div>
 
                 <div id="v2MyListBody"></div>
@@ -1487,6 +1491,267 @@
     function setMyListTab(tab) {
         myListState.tab = tab;
         renderMyListView();
+    }
+
+    // =========================================================================
+    // 7B. DOWNLOADS HUB PAGE (/downloads) — Background tasks + Offline library
+    // =========================================================================
+    let cachedOfflineVideos = [];
+    let offlineSearchKeyword = '';
+
+    function isDownloadsPage() {
+        return currentRoute && currentRoute.page === 'downloads';
+    }
+
+    function renderDownloadsActiveTasks() {
+        const container = document.getElementById('v2DlActiveSection');
+        if (!container || !window.VanTVDownload) return;
+
+        const tasks = window.VanTVDownload.getActiveTasks ? window.VanTVDownload.getActiveTasks() : [];
+        const counts = window.VanTVDownload.getDownloadCounts ? window.VanTVDownload.getDownloadCounts() : { running: 0, finished: 0, total: 0 };
+
+        if (tasks.length === 0) {
+            container.innerHTML = '';
+            return;
+        }
+
+        container.innerHTML = `
+            <div class="mb-7 p-4 rounded-2xl bg-[#0d1526] border border-sky-500/25">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div class="flex items-center gap-2">
+                        <span class="text-sky-400 text-base">⬇</span>
+                        <h2 class="text-base font-bold text-slate-100">進行中的背景下載</h2>
+                        ${counts.running > 0
+                            ? `<span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-blue-600/30 text-sky-300 border border-sky-400/30">${counts.running} 項進行中</span>`
+                            : `<span class="text-xs text-slate-400">(${counts.total} 項紀錄)</span>`
+                        }
+                    </div>
+                    ${counts.finished > 0
+                        ? `<button type="button" class="v2-tab" style="padding:4px 10px;font-size:12px;" onclick="if(window.VanTVDownload) window.VanTVDownload.clearFinishedTasks()">清空已完成紀錄</button>`
+                        : ''
+                    }
+                </div>
+                ${counts.running > 0
+                    ? `<p class="text-xs text-sky-300/90 mb-3">離開此頁或繼續瀏覽其他分類時，下載會在背景自動進行並儲存到下方離線清單。</p>`
+                    : ''
+                }
+                <div class="space-y-2.5">
+                    ${tasks.map(item => {
+                        const pct = Math.max(0, Math.min(100, Math.round(item.progress || 0)));
+                        const isRunning = !['completed', 'failed', 'cancelled'].includes(item.status);
+                        const barColor = item.status === 'completed'
+                            ? '#22c55e'
+                            : (item.status === 'failed' ? '#ef4444' : (item.status === 'cancelled' ? '#64748b' : '#38bdf8'));
+                        const statusText = window.VanTVDownload.statusTextOf ? window.VanTVDownload.statusTextOf(item) : item.status;
+                        const safeId = esc(item.task_id).replace(/'/g, "\\'");
+                        return `
+                            <div class="p-3 rounded-xl bg-[#13203b]/70 border border-slate-700/50">
+                                <div class="flex items-center justify-between gap-3 mb-2">
+                                    <div class="text-sm font-semibold text-slate-100 truncate flex-1">${esc(item.displayTitle || item.filename)}</div>
+                                    ${isRunning
+                                        ? `<button type="button" class="px-2.5 py-1 text-xs rounded-lg bg-red-900/45 text-red-300 border border-red-500/40 hover:bg-red-900/70" onclick="if(window.VanTVDownload) window.VanTVDownload.cancelVideoDownload('${safeId}')">停止</button>`
+                                        : `<button type="button" class="px-2.5 py-1 text-xs rounded-lg bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700" onclick="if(window.VanTVDownload) window.VanTVDownload.removeFinishedTask('${safeId}')">移除</button>`
+                                    }
+                                </div>
+                                <div class="h-1.5 bg-slate-700/80 rounded-full overflow-hidden mb-1.5">
+                                    <div style="height:100%;width:${pct}%;background:${barColor};transition:width 0.25s ease;"></div>
+                                </div>
+                                <div class="flex items-center justify-between text-xs text-slate-400 gap-2">
+                                    <span class="truncate">${esc(statusText)}</span>
+                                    <span class="text-slate-200 font-medium flex-shrink-0">${pct}%</span>
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </div>
+        `;
+    }
+
+    function renderOfflineVideosGrid() {
+        const listEl = document.getElementById('v2DlOfflineList');
+        const summaryEl = document.getElementById('v2DlStorageSummary');
+        if (!listEl) return;
+
+        const fmtBytes = (b) => (window.VanTVDownload && window.VanTVDownload.formatBytes)
+            ? window.VanTVDownload.formatBytes(b)
+            : `${Math.round((b || 0) / 1048576)} MB`;
+
+        const totalSize = cachedOfflineVideos.reduce((acc, it) => acc + (it.size || 0), 0);
+        if (summaryEl) {
+            summaryEl.textContent = cachedOfflineVideos.length > 0
+                ? `已下載 ${cachedOfflineVideos.length} 部影片 · 共佔用 ${fmtBytes(totalSize)}`
+                : '尚無已儲存的離線影片';
+        }
+
+        const kw = offlineSearchKeyword.trim().toLowerCase();
+        const filtered = kw
+            ? cachedOfflineVideos.filter(it =>
+                (it.displayTitle || '').toLowerCase().includes(kw) ||
+                (it.name || '').toLowerCase().includes(kw)
+            )
+            : cachedOfflineVideos;
+
+        if (filtered.length === 0) {
+            listEl.innerHTML = kw
+                ? `<div class="v2-empty-state">找不到符合「${esc(offlineSearchKeyword)}」的離線影片</div>`
+                : `
+                    <div class="v2-empty-state">
+                        <p class="text-base font-medium text-slate-200 mb-2">目前還沒有已下載的離線影片</p>
+                        <p class="text-sm text-slate-400 mb-4">點進任何電影或電視劇詳情頁點「下載劇集」，或在播放頁點「下載影片」，完成後都會自動出現在這裡。</p>
+                        <button type="button" class="v2-btn-primary" onclick="VantvApp.navigate('home')">瀏覽熱門影視</button>
+                    </div>
+                `;
+            return;
+        }
+
+        listEl.innerHTML = `
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                ${filtered.map((item, idx) => {
+                    const sizeStr = fmtBytes(item.size);
+                    const dateStr = item.modifiedMs
+                        ? new Date(item.modifiedMs).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+                        : '';
+                    const origIdx = cachedOfflineVideos.indexOf(item);
+                    return `
+                        <div class="p-3.5 rounded-xl bg-[#0d1526] border border-slate-700/50 hover:border-sky-400/50 transition flex flex-col justify-between gap-3">
+                            <div class="flex items-start gap-3 min-w-0">
+                                <div class="w-14 h-20 rounded-lg bg-[#13203b] border border-slate-700/60 overflow-hidden flex items-center justify-center flex-shrink-0 relative">
+                                    ${item.poster
+                                        ? `<img src="${esc(item.poster)}" data-original-src="${esc(item.poster)}" alt="${esc(item.displayTitle)}" class="w-full h-full object-cover" loading="lazy" referrerpolicy="no-referrer-when-downgrade" onerror="if(window.VanTVDownload){window.VanTVDownload.loadImageFallback(this, this.dataset.originalSrc);}else{this.onerror=null;this.src='image/nomedia.png';}">`
+                                        : `<svg class="w-7 h-7 text-sky-400/80" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>`
+                                    }
+                                    <span class="absolute bottom-1 right-1 px-1 py-0.5 text-[10px] font-bold rounded bg-slate-950/85 text-sky-300">${esc(item.ext || 'VIDEO')}</span>
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <div class="font-semibold text-sm text-slate-100 line-clamp-2 leading-snug" title="${esc(item.displayTitle)}">${esc(item.displayTitle)}</div>
+                                    <div class="text-xs text-slate-400 mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5">
+                                        <span>${esc(sizeStr)}</span>
+                                        ${dateStr ? `<span>• ${esc(dateStr)}</span>` : ''}
+                                    </div>
+                                    <div class="text-[11px] text-slate-500 mt-1 truncate" title="${esc(item.path)}">${esc(item.name)}</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2 pt-2 border-t border-slate-800/80">
+                                <button type="button" class="v2-btn-primary flex-1 justify-center" style="padding:7px 12px;font-size:12px;" onclick="VantvApp.playOfflineVideo(${origIdx})">
+                                    ▶ 立即播放
+                                </button>
+                                <button type="button" class="px-3 py-1.5 rounded-lg bg-red-950/50 hover:bg-red-900/60 border border-red-800/50 text-red-300 text-xs font-medium transition" onclick="VantvApp.removeOfflineVideo(${origIdx})">
+                                    刪除
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+            </div>
+        `;
+    }
+
+    async function refreshDownloadedVideos() {
+        const listEl = document.getElementById('v2DlOfflineList');
+        const pathEl = document.getElementById('v2DlStoragePath');
+        if (!window.VanTVDownload || typeof window.VanTVDownload.listDownloadedVideos !== 'function') {
+            if (listEl) listEl.innerHTML = `<div class="v2-empty-state">下載模組尚未就緒</div>`;
+            return;
+        }
+        if (listEl) {
+            listEl.innerHTML = `<div class="v2-empty-state">正在掃描本機已下載影片...</div>`;
+        }
+        if (typeof window.VanTVDownload.hydrateDownloadsFromRust === 'function') {
+            window.VanTVDownload.hydrateDownloadsFromRust(true);
+        }
+        const res = await window.VanTVDownload.listDownloadedVideos();
+        if (pathEl && res.storageLabel) {
+            pathEl.textContent = `儲存位置：${res.storageLabel}`;
+        }
+        if (res.unsupported) {
+            cachedOfflineVideos = [];
+            if (listEl) {
+                listEl.innerHTML = `<div class="v2-empty-state">瀏覽器模式無法直接讀取本機影片資料夾，請使用 Android 或桌面版 VANTV App。</div>`;
+            }
+            return;
+        }
+        if (!res.ok) {
+            cachedOfflineVideos = [];
+            if (listEl) {
+                listEl.innerHTML = `<div class="v2-empty-state">讀取離線影片失敗：${esc(res.error || '未知錯誤')}</div>`;
+            }
+            return;
+        }
+        cachedOfflineVideos = Array.isArray(res.items) ? res.items : [];
+        renderOfflineVideosGrid();
+    }
+
+    async function playOfflineVideo(index) {
+        const item = cachedOfflineVideos[index];
+        if (!item || !window.VanTVDownload) return;
+        await window.VanTVDownload.openDownloadedVideo(item.uri || item.path, item.mimeType || 'video/*');
+    }
+
+    async function removeOfflineVideo(index) {
+        const item = cachedOfflineVideos[index];
+        if (!item || !window.VanTVDownload) return;
+        const ok = window.confirm(`確定要刪除「${item.displayTitle || item.name}」嗎？刪除後將從裝置儲存空間移除。`);
+        if (!ok) return;
+        const deleted = await window.VanTVDownload.deleteDownloadedVideo(item.uri || item.path, item.name);
+        if (deleted) {
+            cachedOfflineVideos.splice(index, 1);
+            renderOfflineVideosGrid();
+        }
+    }
+
+    function filterOfflineVideos(val) {
+        offlineSearchKeyword = val || '';
+        renderOfflineVideosGrid();
+    }
+
+    function renderDownloadsView() {
+        const root = document.getElementById('v2AppRoot');
+        if (!root) return;
+
+        if (window.VanTVDownload && typeof window.VanTVDownload.hideDownloadManager === 'function') {
+            window.VanTVDownload.hideDownloadManager(false);
+        }
+
+        const savedCount = window.VantvData.loadMyList().length;
+        root.innerHTML = `
+            <div class="v2-container py-6">
+                <div class="v2-section-header flex-wrap gap-3">
+                    <div>
+                        <h1 class="v2-section-title" style="font-size:22px;">下載專區</h1>
+                        <p id="v2DlStoragePath" class="text-xs text-slate-400 mt-1">儲存位置：手機儲存空間 / Download / vantv</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" class="v2-tab" onclick="VantvApp.refreshDownloadedVideos()">⟳ 重新整理</button>
+                    </div>
+                </div>
+
+                <div class="v2-tabs mb-5">
+                    <button type="button" class="v2-tab" onclick="VantvApp.navigate('mylist')">我的片單 (${savedCount})</button>
+                    <button type="button" class="v2-tab" onclick="VantvApp.navigate('mylist', 'history')">觀看歷史</button>
+                    <button type="button" class="v2-tab active" onclick="VantvApp.refreshDownloadedVideos()">⬇ 下載專區</button>
+                </div>
+
+                <!-- 進行中的背景下載 -->
+                <div id="v2DlActiveSection"></div>
+
+                <!-- 已下載離線影片 -->
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-100">已下載的離線影片</h2>
+                        <p id="v2DlStorageSummary" class="text-xs text-slate-400 mt-0.5">正在讀取...</p>
+                    </div>
+                    <input type="search" value="${esc(offlineSearchKeyword)}" placeholder="篩選已下載影片..."
+                           oninput="VantvApp.filterOfflineVideos(this.value)"
+                           class="px-3 py-1.5 text-xs rounded-lg bg-[#0d1526] border border-slate-700/60 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-400 w-48 max-w-full">
+                </div>
+
+                <div id="v2DlOfflineList"></div>
+            </div>
+        `;
+
+        renderDownloadsActiveTasks();
+        refreshDownloadedVideos();
     }
 
     // =========================================================================
@@ -1789,6 +2054,10 @@
                 if (route.param === 'history') myListState.tab = 'history';
                 renderMyListView();
                 break;
+            case 'downloads':
+                document.title = '下載專區 - VANTV';
+                renderDownloadsView();
+                break;
             case 'search':
                 document.title = '搜尋 - VANTV';
                 searchState.q = route.query.q || '';
@@ -1823,7 +2092,8 @@
                 documentary: ['documentary', ''],
                 country: ['country', ''],
                 ranking: ['ranking', ''],
-                mylist: ['mylist', '']
+                mylist: ['mylist', ''],
+                downloads: ['downloads', '']
             };
             const target = map[tabId] || ['home', ''];
             navigate(target[0], target[1]);
@@ -1836,6 +2106,18 @@
         window.addEventListener('popstate', () => {
             currentRoute = parseCurrentUrl();
             renderRoute(currentRoute);
+        });
+
+        window.addEventListener('vantv:downloads-updated', () => {
+            if (isDownloadsPage()) {
+                renderDownloadsActiveTasks();
+            }
+        });
+
+        window.addEventListener('vantv:downloads-completed', () => {
+            if (isDownloadsPage()) {
+                refreshDownloadedVideos();
+            }
         });
 
         currentRoute = parseCurrentUrl();
@@ -1866,6 +2148,12 @@
         setRankingTab,
         setMyListTab,
         renderMyListView,
+        isDownloadsPage,
+        renderDownloadsView,
+        refreshDownloadedVideos,
+        playOfflineVideo,
+        removeOfflineVideo,
+        filterOfflineVideos,
         onSearchInput,
         executeSearch,
         updateSearchFilter,

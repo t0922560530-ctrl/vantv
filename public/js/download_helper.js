@@ -2,6 +2,7 @@
 (function () {
     const activeDownloads = new Map();
     const META_STORAGE_KEY = 'vantv_dl_meta';
+    const SAVED_META_STORAGE_KEY = 'vantv_dl_saved_meta';
     const PANEL_VISIBLE_KEY = 'vantv_dl_panel_visible';
     const TERMINAL_STATUSES = ['completed', 'failed', 'cancelled'];
 
@@ -33,11 +34,11 @@
         }
     }
 
-    function saveTaskMeta(taskId, displayTitle) {
+    function saveTaskMeta(taskId, displayTitle, poster = '') {
         if (!taskId || !displayTitle) return;
         try {
             const map = loadTaskMetaMap();
-            map[taskId] = { displayTitle };
+            map[taskId] = { displayTitle, poster: poster || '' };
             const keys = Object.keys(map);
             if (keys.length > 60) {
                 for (const k of keys.slice(0, keys.length - 60)) {
@@ -55,6 +56,48 @@
             if (Object.prototype.hasOwnProperty.call(map, taskId)) {
                 delete map[taskId];
                 sessionStorage.setItem(META_STORAGE_KEY, JSON.stringify(map));
+            }
+        } catch (_) { /* ignore */ }
+    }
+
+    function loadSavedVideoMetaMap() {
+        try {
+            const raw = localStorage.getItem(SAVED_META_STORAGE_KEY);
+            if (!raw) return {};
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === 'object' ? parsed : {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function recordSavedVideoMeta(fileName, info) {
+        if (!fileName) return;
+        try {
+            const map = loadSavedVideoMetaMap();
+            map[fileName] = {
+                title: info.title || fileName,
+                poster: info.poster || '',
+                savedAt: Date.now()
+            };
+            const keys = Object.keys(map);
+            if (keys.length > 200) {
+                keys.sort((a, b) => (map[a].savedAt || 0) - (map[b].savedAt || 0));
+                for (const k of keys.slice(0, keys.length - 200)) {
+                    delete map[k];
+                }
+            }
+            localStorage.setItem(SAVED_META_STORAGE_KEY, JSON.stringify(map));
+        } catch (_) { /* ignore */ }
+    }
+
+    function removeSavedVideoMeta(fileName) {
+        if (!fileName) return;
+        try {
+            const map = loadSavedVideoMetaMap();
+            if (Object.prototype.hasOwnProperty.call(map, fileName)) {
+                delete map[fileName];
+                localStorage.setItem(SAVED_META_STORAGE_KEY, JSON.stringify(map));
             }
         } catch (_) { /* ignore */ }
     }
@@ -497,18 +540,44 @@
         renderDownloadPanel();
     }
 
+    function goToDownloadsPage() {
+        setPanelVisible(false);
+        renderDownloadPanel();
+        if (window.VantvApp && typeof window.VantvApp.navigate === 'function') {
+            window.VantvApp.navigate('downloads');
+            return;
+        }
+        try {
+            sessionStorage.setItem('activeTab', 'downloads');
+        } catch (_) { /* ignore */ }
+        window.location.href = 'index.html';
+    }
+
+    function getActiveTasks() {
+        return Array.from(activeDownloads.values()).reverse();
+    }
+
+    function dispatchDownloadEvent(eventName, detail = {}) {
+        try {
+            window.dispatchEvent(new CustomEvent(eventName, { detail }));
+        } catch (_) { /* ignore */ }
+    }
+
     function renderDownloadPanel() {
         updateDownloadIndicators();
 
+        const items = getActiveTasks();
+        const counts = getDownloadCounts();
+        dispatchDownloadEvent('vantv:downloads-updated', { tasks: items, counts });
+
+        const onDownloadsPage = !!(window.VantvApp && typeof window.VantvApp.isDownloadsPage === 'function' && window.VantvApp.isDownloadsPage());
         const existingPanel = document.getElementById('vantvDownloadPanel');
-        if (!panelVisible) {
+        if (!panelVisible || onDownloadsPage) {
             if (existingPanel) existingPanel.remove();
             return;
         }
 
         const root = ensureDownloadPanel();
-        const items = Array.from(activeDownloads.values()).reverse();
-        const counts = getDownloadCounts();
 
         const headerHtml = `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(148,163,184,0.16);background:rgba(19,32,59,0.92);">
@@ -520,14 +589,15 @@
                         : (counts.total > 0 ? `<span style="color:#94a3b8;font-size:11px;font-weight:500;">(${counts.total} 項)</span>` : '')
                     }
                 </div>
-                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">
+                    <button type="button" data-action="open-hub" title="開啟下載專區查看全部離線影片" style="background:rgba(30,41,59,0.9);border:1px solid rgba(56,189,248,0.32);color:#7dd3fc;border-radius:7px;font-size:11px;cursor:pointer;padding:3px 7px;">下載專區</button>
                     ${counts.finished > 0
-                        ? `<button type="button" data-action="clear-finished" style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);color:#cbd5e1;border-radius:7px;font-size:11px;cursor:pointer;padding:3px 8px;">清空已完成</button>`
+                        ? `<button type="button" data-action="clear-finished" style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);color:#cbd5e1;border-radius:7px;font-size:11px;cursor:pointer;padding:3px 7px;">清空</button>`
                         : ''
                     }
                     ${counts.running > 0
-                        ? `<button type="button" data-action="background-hide" title="關閉視窗並在背景繼續下載" style="background:#2563eb;border:1px solid #3b82f6;color:#fff;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;padding:4px 9px;">背景下載</button>`
-                        : `<button type="button" data-action="close-panel" title="關閉視窗" style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);color:#e2e8f0;border-radius:7px;font-size:11px;cursor:pointer;padding:4px 9px;">關閉</button>`
+                        ? `<button type="button" data-action="background-hide" title="關閉視窗並在背景繼續下載" style="background:#2563eb;border:1px solid #3b82f6;color:#fff;border-radius:7px;font-size:11px;font-weight:600;cursor:pointer;padding:4px 8px;">背景下載</button>`
+                        : `<button type="button" data-action="close-panel" title="關閉視窗" style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);color:#e2e8f0;border-radius:7px;font-size:11px;cursor:pointer;padding:4px 8px;">關閉</button>`
                     }
                 </div>
             </div>
@@ -583,6 +653,11 @@
 
         root.innerHTML = headerHtml + bodyHtml;
 
+        const hubBtn = root.querySelector('[data-action="open-hub"]');
+        if (hubBtn) {
+            hubBtn.addEventListener('click', () => goToDownloadsPage());
+        }
+
         const bgBtn = root.querySelector('[data-action="background-hide"]');
         if (bgBtn) {
             bgBtn.addEventListener('click', () => hideDownloadManager(true));
@@ -631,17 +706,23 @@
             );
             const res = JSON.parse(raw);
             if (res && res.ok) {
+                const finalName = res.fileName || task.filename;
                 task.status = 'completed';
                 task.progress = 100;
-                task.saved_path = res.path || `Download/vantv/${task.filename}`;
+                task.saved_path = res.path || `Download/vantv/${finalName}`;
                 task.temp_path = null;
+                recordSavedVideoMeta(finalName, {
+                    title: task.displayTitle || finalName,
+                    poster: task.poster || ''
+                });
                 if (invoke) {
                     invoke('mark_download_saved', {
                         taskId: task.task_id,
                         savedPath: task.saved_path
                     }).catch(() => {});
                 }
-                notifyUser(`影片已儲存至 下載/vantv/${res.fileName || task.filename}`, 'success');
+                notifyUser(`影片已儲存至 下載/vantv/${finalName}`, 'success');
+                dispatchDownloadEvent('vantv:downloads-completed', { task });
             } else {
                 task.status = 'failed';
                 task.error = (res && res.error) || '移動至系統下載目錄失敗';
@@ -680,7 +761,15 @@
                 localTask.progress = 100;
                 if (!wasCompleted && !localTask._notifiedComplete) {
                     localTask._notifiedComplete = true;
+                    const finalName = remote.filename || localTask.filename;
+                    if (finalName) {
+                        recordSavedVideoMeta(finalName, {
+                            title: localTask.displayTitle || finalName,
+                            poster: localTask.poster || ''
+                        });
+                    }
                     notifyUser(`影片已下載：${remote.saved_path || remote.filename}`, 'success');
+                    dispatchDownloadEvent('vantv:downloads-completed', { task: localTask });
                 }
             }
         } else if (remote.status === 'failed') {
@@ -985,6 +1074,153 @@
         imgEl.classList.add('object-contain');
     }
 
+    async function listDownloadedVideos() {
+        const metaMap = loadSavedVideoMetaMap();
+        const enrich = (rawItems) => (rawItems || []).map(item => {
+            const name = item.name || 'vantv_video';
+            const meta = metaMap[name] || {};
+            const extMatch = name.match(/\.([a-z0-9]+)$/i);
+            const ext = extMatch ? extMatch[1].toUpperCase() : 'VIDEO';
+            const cleanBase = name.replace(/\.[^.]+$/, '');
+            return {
+                id: item.id || item.uri || item.path || name,
+                name,
+                displayTitle: meta.title || cleanBase,
+                poster: meta.poster || '',
+                path: item.path || name,
+                uri: item.uri || item.path || '',
+                size: Number(item.size || 0),
+                modifiedMs: Number(item.modifiedMs || item.modified_ms || meta.savedAt || 0),
+                mimeType: item.mimeType || item.mime_type || 'video/*',
+                ext
+            };
+        });
+
+        if (isAndroidNative() && typeof window.AndroidBridge.listDownloadedVideos === 'function') {
+            try {
+                const parsed = JSON.parse(window.AndroidBridge.listDownloadedVideos());
+                if (parsed && parsed.ok) {
+                    return {
+                        ok: true,
+                        storageLabel: '手機儲存空間 / Download / vantv',
+                        items: enrich(parsed.items)
+                    };
+                }
+                return {
+                    ok: false,
+                    storageLabel: '手機儲存空間 / Download / vantv',
+                    error: (parsed && parsed.error) || '無法讀取已下載影片',
+                    items: []
+                };
+            } catch (e) {
+                return {
+                    ok: false,
+                    storageLabel: '手機儲存空間 / Download / vantv',
+                    error: e.message || String(e),
+                    items: []
+                };
+            }
+        }
+
+        const invoke = getTauriInvoke();
+        if (invoke) {
+            try {
+                const list = await invoke('list_downloaded_videos');
+                return {
+                    ok: true,
+                    storageLabel: '本機 下載 / vantv 資料夾',
+                    items: enrich(list)
+                };
+            } catch (e) {
+                return {
+                    ok: false,
+                    storageLabel: '本機 下載 / vantv 資料夾',
+                    error: typeof e === 'string' ? e : (e.message || String(e)),
+                    items: []
+                };
+            }
+        }
+
+        return {
+            ok: false,
+            unsupported: true,
+            storageLabel: '僅 App 版支援本機離線影片管理',
+            items: []
+        };
+    }
+
+    async function openDownloadedVideo(uriOrPath, mimeType = 'video/*') {
+        if (!uriOrPath) {
+            notifyUser('找不到影片檔案路徑', 'error');
+            return false;
+        }
+        if (isAndroidNative() && typeof window.AndroidBridge.openDownloadedVideo === 'function') {
+            try {
+                const parsed = JSON.parse(window.AndroidBridge.openDownloadedVideo(uriOrPath, mimeType || 'video/*'));
+                if (parsed && parsed.ok) return true;
+                notifyUser(`無法開啟影片：${(parsed && parsed.error) || '請確認手機已安裝影片播放器'}`, 'error');
+                return false;
+            } catch (e) {
+                notifyUser(`無法開啟影片：${e.message || e}`, 'error');
+                return false;
+            }
+        }
+
+        const invoke = getTauriInvoke();
+        if (invoke) {
+            try {
+                await invoke('open_local_video', { path: uriOrPath });
+                return true;
+            } catch (e) {
+                const msg = typeof e === 'string' ? e : (e.message || String(e));
+                notifyUser(`無法開啟影片：${msg}`, 'error');
+                return false;
+            }
+        }
+
+        notifyUser('請在手機 App 版中播放離線影片', 'info');
+        return false;
+    }
+
+    async function deleteDownloadedVideo(uriOrPath, fileName = '') {
+        if (!uriOrPath) return false;
+        if (isAndroidNative() && typeof window.AndroidBridge.deleteDownloadedVideo === 'function') {
+            try {
+                const parsed = JSON.parse(window.AndroidBridge.deleteDownloadedVideo(uriOrPath));
+                if (parsed && parsed.ok) {
+                    if (fileName) removeSavedVideoMeta(fileName);
+                    notifyUser('已刪除離線影片', 'success');
+                    return true;
+                }
+                notifyUser(`刪除失敗：${(parsed && parsed.error) || '無法刪除檔案'}`, 'error');
+                return false;
+            } catch (e) {
+                notifyUser(`刪除失敗：${e.message || e}`, 'error');
+                return false;
+            }
+        }
+
+        const invoke = getTauriInvoke();
+        if (invoke) {
+            try {
+                const ok = await invoke('delete_local_video', { path: uriOrPath });
+                if (ok) {
+                    if (fileName) removeSavedVideoMeta(fileName);
+                    notifyUser('已刪除離線影片', 'success');
+                    return true;
+                }
+                notifyUser('檔案已不存在', 'info');
+                return false;
+            } catch (e) {
+                const msg = typeof e === 'string' ? e : (e.message || String(e));
+                notifyUser(`刪除失敗：${msg}`, 'error');
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     scheduleInitialHydration();
 
     window.VanTVDownload = {
@@ -1000,7 +1236,17 @@
         openDownloadManager,
         hideDownloadManager,
         toggleDownloadManager,
+        goToDownloadsPage,
         hydrateDownloadsFromRust,
+        getActiveTasks,
+        getDownloadCounts,
+        formatBytes,
+        statusTextOf,
+        removeFinishedTask,
+        clearFinishedTasks,
+        listDownloadedVideos,
+        openDownloadedVideo,
+        deleteDownloadedVideo,
         loadImageFallback
     };
 })();

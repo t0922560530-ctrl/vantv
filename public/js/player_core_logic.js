@@ -94,6 +94,7 @@ function initializePageContent() {
     if(typeof renderEpisodes === 'function') renderEpisodes();
     if(typeof updateButtonStates === 'function') updateButtonStates();
     if(typeof updateOrderButton === 'function') updateOrderButton();
+    initQuickPlayerControls();
     
     setTimeout(() => { if(typeof setupProgressBarPreciseClicks === 'function') setupProgressBarPreciseClicks(); }, 1000);
     document.addEventListener('keydown', handleKeyboardShortcuts); // Assumes handleKeyboardShortcuts is in player_utils.js
@@ -121,12 +122,140 @@ function initializePageContent() {
     }, 200);
 }
 
+const VANTV_PLAYBACK_SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+
+function getSkipIntroDuration() {
+    const raw = parseInt(localStorage.getItem('vantvSkipIntroSec') || '90', 10);
+    return (!isNaN(raw) && raw >= 15 && raw <= 600) ? raw : 90;
+}
+
+function isAutoSkipIntroEnabled() {
+    return localStorage.getItem('vantvAutoSkipIntro') === 'true';
+}
+
+function getPreferredPlaybackSpeed() {
+    const raw = parseFloat(localStorage.getItem('vantvPlaybackSpeed') || '1');
+    return (!isNaN(raw) && raw >= 0.5 && raw <= 3) ? raw : 1;
+}
+
+function initQuickPlayerControls() {
+    const durSel = document.getElementById('skipIntroDuration');
+    if (durSel) {
+        durSel.value = String(getSkipIntroDuration());
+    }
+    const autoChk = document.getElementById('autoSkipIntroToggle');
+    if (autoChk) {
+        autoChk.checked = isAutoSkipIntroEnabled();
+    }
+    const speedBtn = document.getElementById('quickSpeedBtn');
+    if (speedBtn) {
+        speedBtn.textContent = `${getPreferredPlaybackSpeed()}x`;
+    }
+}
+
+function updateSkipIntroDuration(val) {
+    const sec = parseInt(val, 10);
+    if (!isNaN(sec) && sec >= 15 && sec <= 600) {
+        localStorage.setItem('vantvSkipIntroSec', String(sec));
+        if (typeof showToast === 'function') showToast(`片頭時長已設為 ${sec} 秒`, 'info');
+    }
+}
+
+function toggleAutoSkipIntro(enabled) {
+    localStorage.setItem('vantvAutoSkipIntro', enabled ? 'true' : 'false');
+    if (typeof showToast === 'function') {
+        showToast(enabled ? `已開啟自動跳過片頭（${getSkipIntroDuration()} 秒）` : '已關閉自動跳過片頭', 'info');
+    }
+}
+
+function applyPreferredPlaybackSpeed() {
+    const speed = getPreferredPlaybackSpeed();
+    const speedBtn = document.getElementById('quickSpeedBtn');
+    if (speedBtn) speedBtn.textContent = `${speed}x`;
+    if (dp && dp.video) {
+        try {
+            if (typeof dp.speed === 'function') dp.speed(speed);
+            else dp.video.playbackRate = speed;
+        } catch (_) {
+            dp.video.playbackRate = speed;
+        }
+    }
+}
+
+function cyclePlaybackSpeed() {
+    const current = getPreferredPlaybackSpeed();
+    const idx = VANTV_PLAYBACK_SPEEDS.indexOf(current);
+    const next = VANTV_PLAYBACK_SPEEDS[(idx + 1) % VANTV_PLAYBACK_SPEEDS.length];
+    localStorage.setItem('vantvPlaybackSpeed', String(next));
+    applyPreferredPlaybackSpeed();
+    if (typeof showShortcutHint === 'function') {
+        showShortcutHint(`播放速度 ${next}x`, 'right');
+    } else if (typeof showToast === 'function') {
+        showToast(`播放速度：${next}x`, 'info');
+    }
+}
+
+function seekVideoRelative(deltaSeconds) {
+    if (!dp || !dp.video) {
+        if (typeof showToast === 'function') showToast('播放器尚未就緒', 'info');
+        return;
+    }
+    const duration = Number(dp.video.duration || 0);
+    const current = Number(dp.video.currentTime || 0);
+    let target = current + deltaSeconds;
+    if (target < 0) target = 0;
+    if (duration > 1 && target > duration - 0.5) target = Math.max(0, duration - 0.5);
+    dp.seek(target);
+    const label = deltaSeconds > 0 ? `快進 ${deltaSeconds} 秒` : `倒退 ${Math.abs(deltaSeconds)} 秒`;
+    if (typeof showShortcutHint === 'function') {
+        showShortcutHint(label, deltaSeconds >= 0 ? 'right' : 'left');
+    } else if (typeof showToast === 'function') {
+        showToast(label, 'info');
+    }
+}
+
+function skipVideoIntro(isAuto = false) {
+    if (!dp || !dp.video) {
+        if (!isAuto && typeof showToast === 'function') showToast('播放器尚未就緒', 'info');
+        return false;
+    }
+    const introSec = getSkipIntroDuration();
+    const duration = Number(dp.video.duration || 0);
+    const current = Number(dp.video.currentTime || 0);
+
+    if (isAuto) {
+        if (current > 8 || (duration > 0 && duration <= introSec + 30)) {
+            return false;
+        }
+        dp.seek(introSec);
+        if (typeof showToast === 'function') showToast(`已自動跳過片頭（${introSec} 秒）`, 'info');
+        return true;
+    }
+
+    let target;
+    if (current < introSec - 2) {
+        target = introSec;
+    } else {
+        target = current + introSec;
+    }
+    if (duration > 1 && target > duration - 1) {
+        target = Math.max(0, duration - 1);
+    }
+    dp.seek(target);
+    if (typeof showShortcutHint === 'function') {
+        showShortcutHint(`已跳過片頭 (${introSec}秒)`, 'right');
+    } else if (typeof showToast === 'function') {
+        showToast(`已跳過片頭（${introSec} 秒）`, 'info');
+    }
+    return true;
+}
+
 function playEpisode(index) {
     // Assumes currentEpisodes, dp, videoHasEnded, progressSaveInterval, currentVideoUrl, currentEpisodeIndex are global
     // Assumes saveCurrentProgress, showError, showToast, initPlayer, updateEpisodeInfo, updateButtonStates, renderEpisodes, saveToHistory are global or imported
     if (index < 0 || index >= currentEpisodes.length) {
         console.error(`无效的剧集索引: ${index}, 当前剧集数量: ${currentEpisodes.length}`);
-        if(typeof showToast === 'function') showToast(`无效的剧集索引: ${index + 1}，当前剧集总数: ${currentEpisodes.length}`);
+        if(typeof showToast === 'function') showToast(`無效的劇集索引: ${index + 1}，目前劇集總數: ${currentEpisodes.length}`);
         return;
     }
     if (dp && dp.video && !dp.video.paused && !videoHasEnded) saveCurrentProgress();
@@ -148,6 +277,7 @@ function playEpisode(index) {
     
     const newUrl = new URL(window.location.href);
     newUrl.searchParams.set('index', index); newUrl.searchParams.set('url', urlToPlay);
+    newUrl.searchParams.delete('position');
     if (sourceName) newUrl.searchParams.set('source', sourceName);
     if (currentSourceCode) newUrl.searchParams.set('source_code', currentSourceCode);
     const referrerParam = currentUrlParams.searchParams.get('referrer'); 
@@ -184,32 +314,32 @@ function copyLinks() {
     const linkUrl = currentVideoUrl || urlParams.get('url') || '';
     if (linkUrl !== '') {
         if (window.VanTVDownload && typeof window.VanTVDownload.copyText === 'function') {
-            window.VanTVDownload.copyText(linkUrl, '播放链接已复制');
+            window.VanTVDownload.copyText(linkUrl, '播放連結已複製');
         } else {
             navigator.clipboard.writeText(linkUrl)
-                .then(() => { if(typeof showToast === 'function') showToast('播放链接已复制', 'success'); })
-                .catch(err => { if(typeof showToast === 'function') showToast('复制失败，请检查浏览器权限', 'error'); });
+                .then(() => { if(typeof showToast === 'function') showToast('播放連結已複製', 'success'); })
+                .catch(err => { if(typeof showToast === 'function') showToast('複製失敗，請檢查瀏覽器權限', 'error'); });
         }
     } else if (typeof showToast === 'function') {
-        showToast('当前没有可复制的播放链接', 'error');
+        showToast('目前沒有可複製的播放連結', 'error');
     }
 }
 
 function downloadCurrentVideo() {
     const urlParams = new URLSearchParams(window.location.search);
     const linkUrl = currentVideoUrl || urlParams.get('url') || '';
-    const title = currentVideoTitle || 'vantv视频';
+    const title = currentVideoTitle || 'vantv影片';
     const epLabel = (Array.isArray(currentEpisodes) && currentEpisodes.length > 1)
         ? `第${(currentEpisodeIndex || 0) + 1}集`
         : '';
     if (!linkUrl) {
-        if (typeof showToast === 'function') showToast('当前没有可下载的视频链接', 'error');
+        if (typeof showToast === 'function') showToast('目前沒有可下載的影片連結', 'error');
         return;
     }
     if (window.VanTVDownload && typeof window.VanTVDownload.downloadVideo === 'function') {
         window.VanTVDownload.downloadVideo(linkUrl, title, epLabel);
     } else if (typeof showToast === 'function') {
-        showToast('下载模块未就绪', 'error');
+        showToast('下載模組尚未就緒', 'error');
     }
 }
 

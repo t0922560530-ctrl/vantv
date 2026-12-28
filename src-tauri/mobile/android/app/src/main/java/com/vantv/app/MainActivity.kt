@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.DownloadManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -18,15 +19,18 @@ import android.webkit.JavascriptInterface
 import android.webkit.URLUtil
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.util.Locale
 
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,7 +59,7 @@ class MainActivity : TauriActivity() {
             request.addRequestHeader("User-Agent", userAgent)
           }
           request.setTitle(fileName)
-          request.setDescription("vantv 正在下载")
+          request.setDescription("vantv 正在下載")
           request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
           request.setDestinationInExternalPublicDir(
             Environment.DIRECTORY_DOWNLOADS,
@@ -64,11 +68,11 @@ class MainActivity : TauriActivity() {
           val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
           dm.enqueue(request)
           runOnUiThread {
-            Toast.makeText(this, "已开始下载: $fileName", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "已開始下載: $fileName", Toast.LENGTH_SHORT).show()
           }
         } catch (e: Exception) {
           runOnUiThread {
-            Toast.makeText(this, "下载失败: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "下載失敗: ${e.message}", Toast.LENGTH_LONG).show()
           }
         }
       }
@@ -77,6 +81,29 @@ class MainActivity : TauriActivity() {
 }
 
 class AndroidDownloadBridge(private val activity: Activity) {
+
+  private val videoExtensions = setOf("ts", "mp4", "mkv", "webm", "mov", "m4v", "flv", "avi", "3gp")
+
+  private fun isVideoFile(name: String, mimeType: String?): Boolean {
+    val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+    if (ext in videoExtensions) return true
+    if (!mimeType.isNullOrBlank() && mimeType.lowercase(Locale.ROOT).startsWith("video/")) {
+      return !name.lowercase(Locale.ROOT).endsWith(".json")
+    }
+    return false
+  }
+
+  private fun guessVideoMime(name: String, mimeType: String?): String {
+    if (!mimeType.isNullOrBlank() && mimeType.startsWith("video/")) return mimeType
+    return when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+      "mp4", "m4v" -> "video/mp4"
+      "ts" -> "video/mp2t"
+      "mkv" -> "video/x-matroska"
+      "webm" -> "video/webm"
+      "mov" -> "video/quicktime"
+      else -> "video/*"
+    }
+  }
 
   @JavascriptInterface
   fun isAvailable(): Boolean = true
@@ -105,7 +132,7 @@ class AndroidDownloadBridge(private val activity: Activity) {
     } catch (e: Exception) {
       JSONObject().apply {
         put("ok", false)
-        put("error", e.message ?: "保存文件失败")
+        put("error", e.message ?: "儲存檔案失敗")
       }.toString()
     }
   }
@@ -122,7 +149,7 @@ class AndroidDownloadBridge(private val activity: Activity) {
       if (!srcFile.exists() || !srcFile.isFile) {
         return JSONObject().apply {
           put("ok", false)
-          put("error", "临时下载文件不存在")
+          put("error", "暫存下載檔案不存在")
         }.toString()
       }
       val cacheRoot = activity.cacheDir.canonicalPath
@@ -130,12 +157,13 @@ class AndroidDownloadBridge(private val activity: Activity) {
       if (!srcCanonical.startsWith(cacheRoot)) {
         return JSONObject().apply {
           put("ok", false)
-          put("error", "无效的临时文件路径")
+          put("error", "無效的暫存檔案路徑")
         }.toString()
       }
 
       val safeName = sanitizeFileName(fileName)
       val effectiveMime = mimeType.ifBlank { "application/octet-stream" }
+      val fileSize = srcFile.length()
       val result = FileInputStream(srcFile).use { input ->
         saveStreamToStorage(input, safeName, effectiveMime, targetType)
       }
@@ -147,11 +175,207 @@ class AndroidDownloadBridge(private val activity: Activity) {
         put("path", result.first)
         put("uri", result.second)
         put("fileName", safeName)
+        put("size", fileSize)
       }.toString()
     } catch (e: Exception) {
       JSONObject().apply {
         put("ok", false)
-        put("error", e.message ?: "保存到系统下载目录失败")
+        put("error", e.message ?: "儲存至系統下載目錄失敗")
+      }.toString()
+    }
+  }
+
+  @JavascriptInterface
+  fun listDownloadedVideos(): String {
+    return try {
+      val items = mutableListOf<JSONObject>()
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val resolver = activity.contentResolver
+        val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(
+          MediaStore.MediaColumns._ID,
+          MediaStore.MediaColumns.DISPLAY_NAME,
+          MediaStore.MediaColumns.SIZE,
+          MediaStore.MediaColumns.MIME_TYPE,
+          MediaStore.MediaColumns.DATE_MODIFIED,
+          MediaStore.MediaColumns.DATE_ADDED,
+          MediaStore.MediaColumns.RELATIVE_PATH,
+          MediaStore.MediaColumns.IS_PENDING
+        )
+        val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+        val selectionArgs = arrayOf("${Environment.DIRECTORY_DOWNLOADS}/vantv%")
+        val sortOrder = "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+
+        resolver.query(collection, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
+          val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+          val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+          val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+          val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
+          val modCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+          val addCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
+          val relCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
+
+          while (cursor.moveToNext()) {
+            val id = cursor.getLong(idCol)
+            val name = cursor.getString(nameCol) ?: continue
+            val size = cursor.getLong(sizeCol)
+            val mime = cursor.getString(mimeCol)
+            if (size <= 0L || !isVideoFile(name, mime)) continue
+
+            val modSec = cursor.getLong(modCol)
+            val addSec = cursor.getLong(addCol)
+            val modifiedMs = (if (modSec > 0) modSec else addSec) * 1000L
+            val relPath = (cursor.getString(relCol) ?: "${Environment.DIRECTORY_DOWNLOADS}/vantv/").trimEnd('/')
+            val contentUri = ContentUris.withAppendedId(collection, id).toString()
+
+            items.add(JSONObject().apply {
+              put("id", contentUri)
+              put("name", name)
+              put("path", "$relPath/$name")
+              put("uri", contentUri)
+              put("size", size)
+              put("modifiedMs", modifiedMs)
+              put("mimeType", guessVideoMime(name, mime))
+            })
+          }
+        }
+      } else {
+        val dirs = mutableListOf<File>()
+        @Suppress("DEPRECATION")
+        val publicDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "vantv")
+        if (publicDir.exists() && publicDir.isDirectory) dirs.add(publicDir)
+        val appDir = File(activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "vantv")
+        if (appDir.exists() && appDir.isDirectory && appDir.canonicalPath != publicDir.canonicalPath) {
+          dirs.add(appDir)
+        }
+
+        val files = dirs.flatMap { it.listFiles()?.toList() ?: emptyList() }
+          .filter { it.isFile && it.length() > 0L && isVideoFile(it.name, null) }
+          .sortedByDescending { it.lastModified() }
+
+        for (file in files) {
+          items.add(JSONObject().apply {
+            put("id", file.absolutePath)
+            put("name", file.name)
+            put("path", file.absolutePath)
+            put("uri", Uri.fromFile(file).toString())
+            put("size", file.length())
+            put("modifiedMs", file.lastModified())
+            put("mimeType", guessVideoMime(file.name, null))
+          })
+        }
+      }
+
+      val arr = JSONArray()
+      items.forEach { arr.put(it) }
+      JSONObject().apply {
+        put("ok", true)
+        put("items", arr)
+      }.toString()
+    } catch (e: Exception) {
+      JSONObject().apply {
+        put("ok", false)
+        put("error", e.message ?: "讀取下載清單失敗")
+        put("items", JSONArray())
+      }.toString()
+    }
+  }
+
+  @JavascriptInterface
+  fun openDownloadedVideo(uriOrPath: String, mimeType: String): String {
+    return try {
+      val trimmed = uriOrPath.trim()
+      if (trimmed.isEmpty()) {
+        return JSONObject().apply {
+          put("ok", false)
+          put("error", "影片路徑為空")
+        }.toString()
+      }
+
+      val targetUri: Uri = when {
+        trimmed.startsWith("content://") -> Uri.parse(trimmed)
+        trimmed.startsWith("file://") -> {
+          val file = File(Uri.parse(trimmed).path ?: "")
+          FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+        }
+        else -> {
+          val file = File(trimmed)
+          FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+        }
+      }
+
+      val effectiveMime = mimeType.ifBlank { "video/*" }
+      val primaryIntent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(targetUri, effectiveMime)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+
+      try {
+        activity.startActivity(primaryIntent)
+      } catch (_: Exception) {
+        val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
+          setDataAndType(targetUri, "video/*")
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(fallbackIntent, "選擇影片播放器").apply {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        activity.startActivity(chooser)
+      }
+
+      JSONObject().apply {
+        put("ok", true)
+      }.toString()
+    } catch (e: Exception) {
+      JSONObject().apply {
+        put("ok", false)
+        put("error", e.message ?: "找不到可開啟此影片的播放器")
+      }.toString()
+    }
+  }
+
+  @JavascriptInterface
+  fun deleteDownloadedVideo(uriOrPath: String): String {
+    return try {
+      val trimmed = uriOrPath.trim()
+      if (trimmed.isEmpty()) {
+        return JSONObject().apply {
+          put("ok", false)
+          put("error", "無效的影片識別碼")
+        }.toString()
+      }
+
+      var deleted = false
+      if (trimmed.startsWith("content://")) {
+        val uri = Uri.parse(trimmed)
+        val rows = activity.contentResolver.delete(uri, null, null)
+        deleted = rows > 0
+      } else {
+        val rawPath = if (trimmed.startsWith("file://")) Uri.parse(trimmed).path ?: "" else trimmed
+        val file = File(rawPath)
+        val canonTarget = file.canonicalPath
+        @Suppress("DEPRECATION")
+        val allowedRoots = listOfNotNull(
+          File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "vantv").canonicalPath,
+          activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.let { File(it, "vantv").canonicalPath }
+        )
+        if (allowedRoots.any { root -> canonTarget.startsWith(root) } && file.exists() && file.isFile) {
+          deleted = file.delete()
+          if (deleted) {
+            MediaScannerConnection.scanFile(activity, arrayOf(file.absolutePath), null, null)
+          }
+        }
+      }
+
+      JSONObject().apply {
+        put("ok", deleted)
+        if (!deleted) put("error", "無法刪除檔案或檔案已不存在")
+      }.toString()
+    } catch (e: Exception) {
+      JSONObject().apply {
+        put("ok", false)
+        put("error", e.message ?: "刪除失敗")
       }.toString()
     }
   }

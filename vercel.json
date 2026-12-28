@@ -37,6 +37,10 @@
       "destination": "/public/index.html"
     },
     {
+      "source": "/downloads",
+      "destination": "/public/index.html"
+    },
+    {
       "source": "/search",
       "destination": "/public/index.html"
     },

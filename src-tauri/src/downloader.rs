@@ -997,6 +997,167 @@ pub async fn save_file_desktop(
     Ok(output_path.to_string_lossy().to_string())
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct DownloadedVideoItem {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub uri: String,
+    pub size: u64,
+    pub modified_ms: u64,
+    pub mime_type: String,
+}
+
+fn desktop_downloads_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let base_dir = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(|e| format!("無法取得系統下載目錄: {}", e))?;
+    Ok(base_dir.join("vantv"))
+}
+
+fn is_video_ext(ext: &str) -> bool {
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "ts" | "mp4" | "mkv" | "webm" | "mov" | "m4v" | "flv" | "avi" | "3gp"
+    )
+}
+
+fn guess_video_mime_by_ext(ext: &str) -> &'static str {
+    match ext.to_ascii_lowercase().as_str() {
+        "mp4" | "m4v" => "video/mp4",
+        "ts" => "video/mp2t",
+        "mkv" => "video/x-matroska",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        _ => "video/*",
+    }
+}
+
+#[tauri::command]
+pub async fn list_downloaded_videos(
+    app: tauri::AppHandle,
+) -> Result<Vec<DownloadedVideoItem>, String> {
+    let dir = desktop_downloads_dir(&app)?;
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+
+    let mut items = Vec::new();
+    let mut entries = tokio::fs::read_dir(&dir)
+        .await
+        .map_err(|e| format!("讀取下載目錄失敗: {}", e))?;
+
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
+        if !is_video_ext(ext) {
+            continue;
+        }
+        let meta = match entry.metadata().await {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let size = meta.len();
+        if size == 0 {
+            continue;
+        }
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("video")
+            .to_string();
+        let path_str = path.to_string_lossy().to_string();
+
+        items.push(DownloadedVideoItem {
+            id: path_str.clone(),
+            name,
+            path: path_str.clone(),
+            uri: path_str,
+            size,
+            modified_ms,
+            mime_type: guess_video_mime_by_ext(ext).to_string(),
+        });
+    }
+
+    items.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+    Ok(items)
+}
+
+#[tauri::command]
+pub fn open_local_video(app: tauri::AppHandle, path: String) -> Result<(), String> {
+    let dir = desktop_downloads_dir(&app)?;
+    let target = PathBuf::from(path.trim());
+    if !target.exists() || !target.is_file() {
+        return Err("影片檔案不存在".to_string());
+    }
+    let canon_base = dir.canonicalize().unwrap_or(dir);
+    let canon_target = target.canonicalize().unwrap_or(target);
+    if !canon_target.starts_with(&canon_base) {
+        return Err("無效的影片檔案路徑".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &canon_target.to_string_lossy()])
+            .spawn()
+            .map_err(|e| format!("無法開啟影片: {}", e))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&canon_target)
+            .spawn()
+            .map_err(|e| format!("無法開啟影片: {}", e))?;
+        return Ok(());
+    }
+
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&canon_target)
+            .spawn()
+            .map_err(|e| format!("無法開啟影片: {}", e))?;
+        return Ok(());
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        Err("Android 請透過 AndroidBridge.openDownloadedVideo 開啟本地影片".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn delete_local_video(app: tauri::AppHandle, path: String) -> Result<bool, String> {
+    let dir = desktop_downloads_dir(&app)?;
+    let target = PathBuf::from(path.trim());
+    if !target.exists() || !target.is_file() {
+        return Ok(false);
+    }
+    let canon_base = dir.canonicalize().unwrap_or(dir);
+    let canon_target = target.canonicalize().unwrap_or(target);
+    if !canon_target.starts_with(&canon_base) {
+        return Err("無效的影片檔案路徑".to_string());
+    }
+    tokio::fs::remove_file(&canon_target)
+        .await
+        .map_err(|e| format!("刪除檔案失敗: {}", e))?;
+    Ok(true)
+}
+
 #[tauri::command]
 pub fn open_external_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();

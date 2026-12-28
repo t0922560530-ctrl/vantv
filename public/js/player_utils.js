@@ -3,12 +3,24 @@
 function handleKeyboardShortcuts(e) {
     // Assumes currentEpisodeIndex, currentEpisodes are global (player_vars.js)
     // Assumes playPreviousEpisode, playNextEpisode, showShortcutHint are global or imported
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
     if (e.altKey && e.key === 'ArrowLeft' && currentEpisodeIndex > 0) {
         playPreviousEpisode(); showShortcutHint('上一集', 'left'); e.preventDefault();
+        return;
     }
     if (e.altKey && e.key === 'ArrowRight' && currentEpisodeIndex < currentEpisodes.length - 1) {
         playNextEpisode(); showShortcutHint('下一集', 'right'); e.preventDefault();
+        return;
+    }
+    const key = (e.key || '').toLowerCase();
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (key === 'j' && typeof seekVideoRelative === 'function') {
+            seekVideoRelative(-10); e.preventDefault();
+        } else if (key === 'l' && typeof seekVideoRelative === 'function') {
+            seekVideoRelative(e.shiftKey ? 30 : 10); e.preventDefault();
+        } else if (key === 's' && typeof skipVideoIntro === 'function') {
+            skipVideoIntro(false); e.preventDefault();
+        }
     }
 }
 

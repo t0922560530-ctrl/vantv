@@ -48,7 +48,7 @@
 
             <!-- Right Action Icons -->
             <div class="v2-topbar-actions">
-                <button type="button" id="v2DownloadManagerBtn" class="v2-icon-btn v2-dl-btn" title="下載管理（背景下載）" aria-label="下載管理" onclick="if(window.VanTVDownload) window.VanTVDownload.toggleDownloadManager()">
+                <button type="button" id="v2DownloadManagerBtn" data-v2-nav="downloads" class="v2-icon-btn v2-dl-btn" title="下載專區（背景下載與離線影片）" aria-label="下載專區" onclick="VantvApp.navigate('downloads')">
                     <svg width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"/>
                     </svg>
@@ -84,13 +84,14 @@
         </div>
     </header>
 
-    <!-- 手機版展開分類選單（提供動漫、紀錄片、國家地區、排行榜、歷史、設定入口） -->
+    <!-- 手機版展開分類選單（提供動漫、紀錄片、國家地區、排行榜、下載專區、歷史、設定入口） -->
     <div id="v2MobileMenuPanel" class="v2-mobile-menu-panel hidden">
         <div class="v2-mobile-menu-grid">
             <button type="button" data-v2-nav="anime" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('anime')">動漫專區</button>
             <button type="button" data-v2-nav="documentary" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('documentary')">紀錄片</button>
             <button type="button" data-v2-nav="country" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('country')">國家地區</button>
             <button type="button" data-v2-nav="ranking" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('ranking')">排行榜</button>
+            <button type="button" data-v2-nav="downloads" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('downloads')">下載專區</button>
             <button type="button" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('mylist', 'history')">觀看歷史</button>
             <button type="button" data-v2-nav="settings" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('settings')">系統設定</button>
         </div>
