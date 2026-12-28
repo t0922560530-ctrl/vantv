@@ -417,6 +417,60 @@
     // =========================================================================
     // 1. HOME VIEW (Strict 9-block Netflix order)
     // =========================================================================
+    function formatWatchTime(sec) {
+        const s = Math.max(0, Math.floor(Number(sec) || 0));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const r = s % 60;
+        if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+        return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+
+    function renderContinueWatchingHtml() {
+        let history = [];
+        try {
+            history = JSON.parse(localStorage.getItem('viewingHistory') || '[]');
+        } catch (_) { history = []; }
+        if (!Array.isArray(history) || history.length === 0) return '';
+
+        const recent = history.slice(0, 8);
+        return `
+            <section class="v2-section">
+                <div class="v2-section-header">
+                    <h2 class="v2-section-title">繼續觀看</h2>
+                    <button type="button" class="v2-more-link" onclick="VantvApp.navigate('mylist', 'history')">完整紀錄 →</button>
+                </div>
+                <div class="flex gap-3 overflow-x-auto pb-2" style="scrollbar-width:none;">
+                    ${recent.map(h => {
+                        const safeUrl = String(h.url || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                        const safeTitle = String(h.title || '未知影片').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                        const epIdx = Number(h.episodeIndex || 0);
+                        const pos = Number(h.playbackPosition || 0);
+                        const dur = Number(h.duration || 0);
+                        const pct = (dur > 10 && pos > 0) ? Math.max(3, Math.min(100, Math.round((pos / dur) * 100))) : 0;
+                        const timeLabel = pos > 10 ? `已看到 ${formatWatchTime(pos)}` : '從頭播放';
+                        return `
+                            <div class="flex-shrink-0 w-56 sm:w-64 p-3.5 rounded-xl bg-[#0d1526] border border-slate-700/50 hover:border-sky-400/60 cursor-pointer transition flex flex-col justify-between gap-2.5"
+                                 onclick="if(typeof playFromHistory==='function') playFromHistory('${safeUrl}', '${safeTitle}', ${epIdx}, ${pos})">
+                                <div>
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="px-1.5 py-0.5 text-[10px] font-semibold rounded bg-blue-600/25 text-sky-300 border border-sky-400/30">第 ${epIdx + 1} 集</span>
+                                        <span class="text-[11px] text-slate-400 truncate">${esc(h.sourceName || '')}</span>
+                                    </div>
+                                    <div class="font-semibold text-sm text-slate-100 truncate mt-2" title="${esc(h.title || '未知影片')}">${esc(h.title || '未知影片')}</div>
+                                    <div class="text-xs text-slate-400 mt-1">${esc(timeLabel)}</div>
+                                </div>
+                                <div class="h-1 bg-slate-800 rounded-full overflow-hidden">
+                                    <div style="height:100%;width:${pct || 12}%;background:#38bdf8;"></div>
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            </section>
+        `;
+    }
+
     function renderHomeShell() {
         const root = document.getElementById('v2AppRoot');
         if (!root) return;
@@ -434,6 +488,8 @@
             </section>
 
             <div class="v2-container">
+                ${renderContinueWatchingHtml()}
+
                 <!-- 3. 最新上架（首頁最重要區塊，依 published_at DESC） -->
                 <section class="v2-section">
                     <div class="v2-section-header">
@@ -1636,7 +1692,10 @@
                                 <button type="button" class="v2-btn-primary flex-1 justify-center" style="padding:7px 12px;font-size:12px;" onclick="VantvApp.playOfflineVideo(${origIdx})">
                                     ▶ 立即播放
                                 </button>
-                                <button type="button" class="px-3 py-1.5 rounded-lg bg-red-950/50 hover:bg-red-900/60 border border-red-800/50 text-red-300 text-xs font-medium transition" onclick="VantvApp.removeOfflineVideo(${origIdx})">
+                                <button type="button" title="改用系統外部播放器開啟" class="px-2.5 py-1.5 rounded-lg bg-[#13203b] hover:bg-slate-700 border border-slate-700/70 text-slate-300 text-xs font-medium transition" onclick="VantvApp.openOfflineVideoExternal(${origIdx})">
+                                    外開
+                                </button>
+                                <button type="button" class="px-2.5 py-1.5 rounded-lg bg-red-950/50 hover:bg-red-900/60 border border-red-800/50 text-red-300 text-xs font-medium transition" onclick="VantvApp.removeOfflineVideo(${origIdx})">
                                     刪除
                                 </button>
                             </div>
@@ -1682,7 +1741,227 @@
         renderOfflineVideosGrid();
     }
 
+    let activeOfflineItem = null;
+    let offlinePosTimer = null;
+    const OFFLINE_SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+
+    function saveOfflinePlaybackPosition() {
+        const video = document.getElementById('v2OfflineVideo');
+        if (!video || !activeOfflineItem) return;
+        const pos = Number(video.currentTime || 0);
+        const dur = Number(video.duration || 0);
+        if (dur > 10 && pos > 5) {
+            try {
+                const key = `vantv_offline_pos_${activeOfflineItem.name || activeOfflineItem.id}`;
+                if (pos > dur - 15) localStorage.removeItem(key);
+                else localStorage.setItem(key, String(Math.floor(pos)));
+            } catch (_) { /* ignore */ }
+        }
+    }
+
+    function closeOfflinePlayer() {
+        saveOfflinePlaybackPosition();
+        if (offlinePosTimer) {
+            clearInterval(offlinePosTimer);
+            offlinePosTimer = null;
+        }
+        if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+        }
+        if (window.VanTVDownload && typeof window.VanTVDownload.setScreenOrientation === 'function') {
+            window.VanTVDownload.setScreenOrientation('auto');
+        }
+        const overlay = document.getElementById('v2OfflinePlayerOverlay');
+        if (overlay) {
+            const v = overlay.querySelector('video');
+            if (v) {
+                try { v.pause(); v.removeAttribute('src'); v.load(); } catch (_) {}
+            }
+            overlay.remove();
+        }
+        activeOfflineItem = null;
+    }
+
+    function seekOfflineVideo(deltaSec) {
+        const video = document.getElementById('v2OfflineVideo');
+        if (!video) return;
+        const dur = Number(video.duration || 0);
+        let next = Number(video.currentTime || 0) + deltaSec;
+        if (next < 0) next = 0;
+        if (dur > 1 && next > dur - 0.5) next = Math.max(0, dur - 0.5);
+        video.currentTime = next;
+        if (typeof showToast === 'function') {
+            showToast(deltaSec > 0 ? `快進 ${deltaSec} 秒` : `倒退 ${Math.abs(deltaSec)} 秒`, 'info');
+        }
+    }
+
+    function skipOfflineIntro() {
+        const video = document.getElementById('v2OfflineVideo');
+        if (!video) return;
+        const introSec = parseInt(localStorage.getItem('vantvSkipIntroSec') || '90', 10) || 90;
+        const cur = Number(video.currentTime || 0);
+        const dur = Number(video.duration || 0);
+        let target = cur < introSec - 2 ? introSec : cur + introSec;
+        if (dur > 1 && target > dur - 1) target = Math.max(0, dur - 1);
+        video.currentTime = target;
+        if (typeof showToast === 'function') showToast(`已跳過片頭（${introSec} 秒）`, 'info');
+    }
+
+    function cycleOfflineSpeed() {
+        const video = document.getElementById('v2OfflineVideo');
+        const btn = document.getElementById('v2OfflineSpeedBtn');
+        if (!video) return;
+        const cur = Number(video.playbackRate || 1);
+        const idx = OFFLINE_SPEEDS.indexOf(cur);
+        const next = OFFLINE_SPEEDS[(idx + 1) % OFFLINE_SPEEDS.length];
+        video.playbackRate = next;
+        try { localStorage.setItem('vantvPlaybackSpeed', String(next)); } catch (_) {}
+        if (btn) btn.textContent = `${next}x`;
+        if (typeof showToast === 'function') showToast(`播放速度：${next}x`, 'info');
+    }
+
+    function toggleOfflineFullscreen() {
+        const stage = document.getElementById('v2OfflineVideoStage') || document.getElementById('v2OfflineVideo');
+        if (!stage) return;
+        if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+        } else if (stage.requestFullscreen) {
+            stage.requestFullscreen().catch(() => {});
+            if (window.VanTVDownload) window.VanTVDownload.setScreenOrientation('landscape');
+        }
+    }
+
+    function openInAppOfflinePlayer(item, streamUrl, mimeType, origIdx) {
+        closeOfflinePlayer();
+        activeOfflineItem = item;
+
+        const savedSpeed = parseFloat(localStorage.getItem('vantvPlaybackSpeed') || '1') || 1;
+        const introSec = parseInt(localStorage.getItem('vantvSkipIntroSec') || '90', 10) || 90;
+
+        const overlay = document.createElement('div');
+        overlay.id = 'v2OfflinePlayerOverlay';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:#050912;display:flex;flex-direction:column;color:#f1f5f9;';
+        overlay.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;background:#0b1324;border-bottom:1px solid rgba(148,163,184,0.18);">
+                <button type="button" onclick="VantvApp.closeOfflinePlayer()" class="px-3 py-1.5 rounded-lg bg-[#13203b] hover:bg-slate-700 border border-slate-700 text-slate-100 text-xs font-semibold flex-shrink-0">
+                    ← 返回下載專區
+                </button>
+                <div class="min-w-0 flex-1 text-center">
+                    <div class="text-sm font-bold text-slate-100 truncate">${esc(item.displayTitle || item.name)}</div>
+                    <div class="text-[11px] text-sky-400">離線播放 · 無需網路</div>
+                </div>
+                <button type="button" onclick="VantvApp.openOfflineVideoExternal(${origIdx})" class="px-2.5 py-1.5 rounded-lg bg-[#13203b] hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs flex-shrink-0">
+                    外開
+                </button>
+            </div>
+            <div id="v2OfflineVideoStage" style="flex:1;min-height:0;background:#000;display:flex;align-items:center;justify-content:center;position:relative;">
+                <video id="v2OfflineVideo" controls autoplay playsinline preload="metadata" style="width:100%;height:100%;max-height:100%;object-fit:contain;background:#000;">
+                    <source src="${esc(streamUrl)}" type="${esc(mimeType || 'video/mp4')}">
+                </video>
+            </div>
+            <div style="padding:10px 14px;background:#0b1324;border-top:1px solid rgba(148,163,184,0.18);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" onclick="VantvApp.seekOfflineVideo(-10)" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[#13203b] border border-slate-700 text-slate-100 active:scale-95">⏪ -10s</button>
+                    <button type="button" onclick="VantvApp.seekOfflineVideo(10)" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[#13203b] border border-slate-700 text-slate-100 active:scale-95">+10s ⏩</button>
+                    <button type="button" onclick="VantvApp.seekOfflineVideo(30)" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[#13203b] border border-slate-700 text-sky-300 active:scale-95">+30s ⏩</button>
+                    <button type="button" onclick="VantvApp.skipOfflineIntro()" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600/90 border border-blue-400/50 text-white active:scale-95">⏭ 跳過片頭 (${introSec}s)</button>
+                </div>
+                <div class="flex items-center gap-2 ml-auto">
+                    <button type="button" id="v2OfflineSpeedBtn" onclick="VantvApp.cycleOfflineSpeed()" class="px-2.5 py-1.5 text-xs font-bold rounded-lg bg-[#13203b] border border-slate-700 text-sky-300">${savedSpeed}x</button>
+                    <button type="button" onclick="VantvApp.toggleOfflineFullscreen()" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-[#13203b] border border-slate-700 text-slate-100">⛶ 全螢幕</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+
+        const video = document.getElementById('v2OfflineVideo');
+        if (!video) return;
+
+        video.addEventListener('loadedmetadata', () => {
+            video.playbackRate = savedSpeed;
+            try {
+                const posKey = `vantv_offline_pos_${item.name || item.id}`;
+                const savedPos = parseInt(localStorage.getItem(posKey) || '0', 10);
+                if (savedPos > 10 && video.duration > 0 && savedPos < video.duration - 10) {
+                    video.currentTime = savedPos;
+                    if (typeof showToast === 'function') showToast(`已從 ${formatWatchTime(savedPos)} 繼續播放`, 'info');
+                }
+            } catch (_) { /* ignore */ }
+        });
+
+        video.addEventListener('error', () => {
+            if (typeof showToast === 'function') {
+                showToast('內建解碼此檔案失敗，您可點右上角「外開」使用系統播放器', 'error');
+            }
+        });
+
+        // Double-tap left/right seek inside offline player
+        let lastTapTime = 0;
+        let lastTapSide = '';
+        video.addEventListener('touchend', (ev) => {
+            if (!ev.changedTouches || ev.changedTouches.length !== 1) return;
+            const now = Date.now();
+            const touch = ev.changedTouches[0];
+            const rect = video.getBoundingClientRect();
+            const relX = rect.width > 0 ? (touch.clientX - rect.left) / rect.width : 0.5;
+            const side = relX < 0.32 ? 'left' : (relX > 0.68 ? 'right' : 'center');
+            if (side !== 'center' && side === lastTapSide && (now - lastTapTime) < 320) {
+                lastTapTime = 0;
+                lastTapSide = '';
+                seekOfflineVideo(side === 'right' ? 10 : -10);
+            } else {
+                lastTapTime = now;
+                lastTapSide = side;
+            }
+        }, { passive: true });
+
+        const onFsChange = () => {
+            if (!window.VanTVDownload) return;
+            if (document.fullscreenElement) {
+                window.VanTVDownload.setScreenOrientation('landscape');
+            } else {
+                window.VanTVDownload.setScreenOrientation('auto');
+            }
+        };
+        document.addEventListener('fullscreenchange', onFsChange);
+        video.addEventListener('pause', saveOfflinePlaybackPosition);
+        offlinePosTimer = setInterval(saveOfflinePlaybackPosition, 3000);
+    }
+
     async function playOfflineVideo(index) {
+        const item = cachedOfflineVideos[index];
+        if (!item || !window.VanTVDownload) return;
+
+        if (typeof window.VanTVDownload.getPlayableOfflineUrl === 'function') {
+            const isLegacyTs = (item.ext || '').toUpperCase() === 'TS';
+            if (isLegacyTs && typeof showLoading === 'function') {
+                showLoading('正在將舊版 TS 影片無損轉為內建播放格式...');
+            }
+            try {
+                const res = await window.VanTVDownload.getPlayableOfflineUrl(
+                    item.uri || item.path,
+                    item.mimeType || 'video/mp4',
+                    item.name || ''
+                );
+                if (typeof hideLoading === 'function') hideLoading();
+                if (res && res.ok && res.url) {
+                    openInAppOfflinePlayer(item, res.url, res.mimeType || 'video/mp4', index);
+                    return;
+                }
+                if (res && !res.fallbackExternal && res.error && typeof showToast === 'function') {
+                    showToast(res.error, 'warning');
+                }
+            } catch (e) {
+                if (typeof hideLoading === 'function') hideLoading();
+                console.warn('[VantvApp] In-app offline playback prepare failed:', e);
+            }
+        }
+
+        // Fallback to system external player on Desktop or exotic codecs
+        await window.VanTVDownload.openDownloadedVideo(item.uri || item.path, item.mimeType || 'video/*');
+    }
+
+    async function openOfflineVideoExternal(index) {
         const item = cachedOfflineVideos[index];
         if (!item || !window.VanTVDownload) return;
         await window.VanTVDownload.openDownloadedVideo(item.uri || item.path, item.mimeType || 'video/*');
@@ -2124,9 +2403,34 @@
         renderRoute(currentRoute);
     }
 
+    function handleHardwareBack() {
+        const offlineOverlay = document.getElementById('v2OfflinePlayerOverlay');
+        if (offlineOverlay) {
+            closeOfflinePlayer();
+            return true;
+        }
+        const modal = document.getElementById('modal');
+        if (modal && !modal.classList.contains('hidden')) {
+            if (typeof closeModal === 'function') closeModal();
+            else modal.classList.add('hidden');
+            return true;
+        }
+        const mobileMenu = document.getElementById('v2MobileMenuPanel');
+        if (mobileMenu && !mobileMenu.classList.contains('hidden')) {
+            closeMobileMenu();
+            return true;
+        }
+        if (currentRoute && currentRoute.page && currentRoute.page !== 'home') {
+            navigate('home');
+            return true;
+        }
+        return false;
+    }
+
     window.VantvApp = {
         init: initVantv2App,
         navigate,
+        handleHardwareBack,
         refreshCatalog,
         toggleMobileMenu,
         closeMobileMenu,
@@ -2152,6 +2456,12 @@
         renderDownloadsView,
         refreshDownloadedVideos,
         playOfflineVideo,
+        openOfflineVideoExternal,
+        closeOfflinePlayer,
+        seekOfflineVideo,
+        skipOfflineIntro,
+        cycleOfflineSpeed,
+        toggleOfflineFullscreen,
         removeOfflineVideo,
         filterOfflineVideos,
         onSearchInput,

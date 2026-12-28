@@ -488,28 +488,29 @@ function playFromHistory(url, title, episodeIndex, playbackPosition = 0) {
             localStorage.setItem('currentEpisodes', JSON.stringify(episodesList));
             console.log(`已将剧集列表保存到localStorage，共 ${episodesList.length} 集`);
         }
-        // 构造带播放进度参数的URL
+        // 構造帶播放進度參數的 URL（修復相對路徑 player.html?... 呼叫 new URL 拋出 TypeError 的問題）
+        try {
+            sessionStorage.setItem('vantvReturnUrl', window.location.href);
+        } catch (_) { /* ignore */ }
         const positionParam = playbackPosition > 10 ? `&position=${Math.floor(playbackPosition)}` : '';
-        
-        if (url.includes('?')) {
-            // URL已有参数，添加索引和位置参数
-            const playUrl = new URL(url);
-            if (!playUrl.searchParams.has('index') && episodeIndex > 0) {
-                playUrl.searchParams.set('index', episodeIndex);
+
+        if (url && url.includes('player.html')) {
+            const playUrl = new URL(url, window.location.href);
+            if (!playUrl.searchParams.has('index') && episodeIndex >= 0) {
+                playUrl.searchParams.set('index', String(episodeIndex));
             }
             if (playbackPosition > 10) {
                 playUrl.searchParams.set('position', Math.floor(playbackPosition).toString());
             }
             showVideoPlayer(playUrl.toString());
         } else {
-            // 原始URL，构造player页面链接
             const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}&index=${episodeIndex}${positionParam}`;
             showVideoPlayer(playerUrl);
         }
     } catch (e) {
-        console.error('从历史记录播放失败:', e);
-        // 回退到原始简单URL
-        const simpleUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}&index=${episodeIndex}`;
+        console.error('從歷史紀錄播放失敗:', e);
+        const positionParam = playbackPosition > 10 ? `&position=${Math.floor(playbackPosition)}` : '';
+        const simpleUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(title)}&index=${episodeIndex}${positionParam}`;
         showVideoPlayer(simpleUrl);
     }
 }

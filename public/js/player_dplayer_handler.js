@@ -41,13 +41,9 @@ function initPlayer(videoUrl, sourceCode) {
         hotkey: true, mutex: true, volume: 0.7, screenshot: true, 
         preventClickToggle: false, airplay: true, chromecast: true,
         contextmenu: [
-            { text: '关于 vantv', click: () => {
-                if (window.VanTVDownload) window.VanTVDownload.openExternalUrl('https://github.com/KeyRotate/LibreTV-App');
-                else window.open('https://github.com/KeyRotate/LibreTV-App', '_blank');
-            } },
-            { text: '问题反馈', click: () => {
-                if (window.VanTVDownload) window.VanTVDownload.openExternalUrl('https://github.com/KeyRotate/LibreTV-App/issues');
-                else window.open('https://github.com/KeyRotate/LibreTV-App/issues', '_blank');
+            { text: '關於 VANTV', click: () => {
+                if (window.VanTVDownload) window.VanTVDownload.openExternalUrl('https://github.com/t0922560530-ctrl/vantv');
+                else window.open('https://github.com/t0922560530-ctrl/vantv', '_blank');
             } }
         ],
         video: {
@@ -516,6 +512,9 @@ function initPlayer(videoUrl, sourceCode) {
         const fsContainer = document.getElementById('playerContainer');
         if (!dp || !fsContainer) return; // Guard against dp or container not being ready
         dp.on('fullscreen', async () => { 
+            if (window.VanTVDownload && typeof window.VanTVDownload.setScreenOrientation === 'function') {
+                window.VanTVDownload.setScreenOrientation('landscape');
+            }
             try {
                 let success = false;
                 if (window.__TAURI__ && window.__TAURI__.window) {
@@ -566,6 +565,9 @@ function initPlayer(videoUrl, sourceCode) {
             }
         });
         dp.on('fullscreen_cancel', async () => { 
+            if (window.VanTVDownload && typeof window.VanTVDownload.setScreenOrientation === 'function') {
+                window.VanTVDownload.setScreenOrientation('auto');
+            }
             try {
                 let success = false;
                 if (window.__TAURI__ && window.__TAURI__.window) {

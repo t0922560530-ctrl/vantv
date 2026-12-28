@@ -943,7 +943,7 @@
         }
     }
 
-    async function downloadVideo(videoUrl, title = 'vantv_video', episodeLabel = '') {
+    async function downloadVideo(videoUrl, title = 'vantv_video', episodeLabel = '', posterUrl = '') {
         if (!videoUrl || (!videoUrl.startsWith('http://') && !videoUrl.startsWith('https://'))) {
             notifyUser('目前影片連結無效，無法下載', 'error');
             return null;
@@ -966,10 +966,11 @@
                 headers: null
             });
 
-            saveTaskMeta(res.task_id, displayTitle);
+            saveTaskMeta(res.task_id, displayTitle, posterUrl || '');
             activeDownloads.set(res.task_id, {
                 task_id: res.task_id,
                 displayTitle,
+                poster: posterUrl || '',
                 filename: res.filename,
                 url: videoUrl,
                 status: 'pending',
@@ -1221,6 +1222,44 @@
         return false;
     }
 
+    async function getPlayableOfflineUrl(uriOrPath, mimeType = 'video/mp4', fileName = '') {
+        if (!uriOrPath) {
+            return { ok: false, error: '無效的影片路徑' };
+        }
+        if (isAndroidNative() && typeof window.AndroidBridge.getPlayableOfflineUrl === 'function') {
+            try {
+                const parsed = JSON.parse(window.AndroidBridge.getPlayableOfflineUrl(uriOrPath, mimeType || 'video/mp4', fileName || ''));
+                if (parsed && parsed.ok && parsed.url) {
+                    return parsed;
+                }
+                return { ok: false, error: (parsed && parsed.error) || '無法準備離線播放' };
+            } catch (e) {
+                return { ok: false, error: e.message || String(e) };
+            }
+        }
+        return { ok: false, fallbackExternal: true, error: '目前平台將以系統播放器開啟' };
+    }
+
+    function setScreenOrientation(mode = 'auto') {
+        if (isAndroidNative() && typeof window.AndroidBridge.setScreenOrientation === 'function') {
+            try {
+                return !!window.AndroidBridge.setScreenOrientation(mode);
+            } catch (_) {
+                return false;
+            }
+        }
+        try {
+            if (screen.orientation && typeof screen.orientation.lock === 'function') {
+                if (mode === 'landscape') {
+                    screen.orientation.lock('landscape').catch(() => {});
+                } else if (typeof screen.orientation.unlock === 'function') {
+                    screen.orientation.unlock();
+                }
+            }
+        } catch (_) { /* ignore */ }
+        return false;
+    }
+
     scheduleInitialHydration();
 
     window.VanTVDownload = {
@@ -1245,6 +1284,8 @@
         removeFinishedTask,
         clearFinishedTasks,
         listDownloadedVideos,
+        getPlayableOfflineUrl,
+        setScreenOrientation,
         openDownloadedVideo,
         deleteDownloadedVideo,
         loadImageFallback

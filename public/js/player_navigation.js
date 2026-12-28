@@ -57,6 +57,9 @@ function playVideo(url, vod_name, sourceCode, episodeIndex = 0) {
         console.warn("addToViewingHistory function not found.");
     }
     
+    try {
+        sessionStorage.setItem('vantvReturnUrl', window.location.href);
+    } catch (_) { /* ignore */ }
     const playerUrl = `player.html?url=${encodeURIComponent(url)}&title=${encodeURIComponent(videoTitleForHistory)}&index=${episodeIndex}&source=${encodeURIComponent(sourceName)}&source_code=${encodeURIComponent(sourceCode)}`;
     showVideoPlayer(playerUrl);
 }

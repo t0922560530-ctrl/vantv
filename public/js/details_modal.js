@@ -74,55 +74,91 @@ async function showDetails(id, vod_name, sourceCode) {
                 sourceNameDisplay = API_SITES[sourceCode].name;
             }
         }
-        const sourceNameSpan = sourceNameDisplay ? ` <span class="text-sm font-normal text-gray-400">(${(sourceNameDisplay || '').replace(/</g, '<').replace(/>/g, '>')})</span>` : '';
+        const sourceNameSpan = sourceNameDisplay ? ` <span class="text-sm font-normal text-gray-400">(${(sourceNameDisplay || '').replace(/</g, '&lt;').replace(/>/g, '&gt;')})</span>` : '';
         
-        const safeVodName = (vod_name || (videoData ? videoData.vod_name : '未知视频')).replace(/</g, '<').replace(/>/g, '>');
+        const safeVodName = (vod_name || (videoData ? videoData.vod_name : '未知影片')).replace(/</g, '&lt;').replace(/>/g, '&gt;');
         modalTitleEl.innerHTML = `<span class="break-words">${safeVodName}</span>${sourceNameSpan}`;
         
         // currentVideoTitle from app_globals.js
-        currentVideoTitle = vod_name || (videoData ? videoData.vod_name : '未知视频');
+        currentVideoTitle = vod_name || (videoData ? videoData.vod_name : '未知影片');
+        window._detailsVideoPoster = (videoData && videoData.vod_pic)
+            || (window._vantvCurrentDetailItem && window._vantvCurrentDetailItem.poster_url)
+            || '';
         
-        let episodesRaw = videoData ? videoData.vod_play_url : null;
-        let parsedEpisodes = [];
+        const episodesRaw = videoData ? videoData.vod_play_url : null;
+        const playFromRaw = videoData ? videoData.vod_play_from : '';
+        const groupLabels = (playFromRaw && typeof playFromRaw === 'string') ? playFromRaw.split('$$$') : [];
+        const playableGroups = [];
 
         if (episodesRaw && typeof episodesRaw === 'string') {
-            const firstSourceGroup = episodesRaw.split('$$$')[0]; 
-            if (firstSourceGroup) {
-                parsedEpisodes = firstSourceGroup.split('#').map(singleEpisodeStr => {
+            const rawGroups = episodesRaw.split('$$$');
+            rawGroups.forEach((groupStr, idx) => {
+                if (!groupStr) return;
+                const eps = groupStr.split('#').map(singleEpisodeStr => {
                     const parts = singleEpisodeStr.split('$');
-                    if (parts.length > 1 && parts[1] && (parts[1].startsWith('http://') || parts[1].startsWith('https://') || parts[1].includes('.m3u8'))) {
-                        return { name: parts[0], url: parts[1].replace(/"/g, '"') };
+                    const epUrl = (parts.length > 1 ? parts[1] : parts[0] || '').trim();
+                    const epName = (parts.length > 1 ? parts[0] : `第${idx + 1}集`).trim();
+                    if (epUrl && (epUrl.startsWith('http://') || epUrl.startsWith('https://') || epUrl.includes('.m3u8'))) {
+                        return { name: epName || '正片', url: epUrl.replace(/"/g, '') };
                     }
                     return null;
                 }).filter(ep => ep && ep.url);
-            }
-            console.log('[AppDebug] episodesRaw (full):', episodesRaw.substring(0, 200) + "..."); // Log only a preview
-            console.log('[AppDebug] firstSourceGroup used:', firstSourceGroup ? firstSourceGroup.substring(0, 200) + "..." : "N/A");
-            console.log('[AppDebug] parsedEpisodes.length:', parsedEpisodes.length);
-            // console.log('[AppDebug] parsedEpisodes content:', JSON.stringify(parsedEpisodes)); // Can be very long
+
+                if (eps.length > 0) {
+                    const directCount = eps.filter(ep => /\.(m3u8|mp4|mkv|webm|ts)(\?|$)/i.test(ep.url) || ep.url.includes('m3u8')).length;
+                    const label = (groupLabels[idx] || `線路 ${playableGroups.length + 1}`).trim();
+                    playableGroups.push({
+                        label,
+                        episodes: eps,
+                        isDirect: directCount > 0,
+                        score: (directCount > 0 ? 1000 : 0) + (/m3u8/i.test(label) ? 100 : 0) + eps.length
+                    });
+                }
+            });
         }
-        
+
+        // Prefer direct playable (.m3u8/.mp4) groups first
+        playableGroups.sort((a, b) => b.score - a.score);
+        const parsedEpisodes = playableGroups.length > 0 ? playableGroups[0].episodes : [];
+
         if (parsedEpisodes.length > 0) {
+            window._detailsPlayGroups = playableGroups;
+            window._detailsActiveGroupIdx = 0;
             currentEpisodes = parsedEpisodes.map(ep => ep.url); // currentEpisodes from app_globals.js
             episodesReversed = false; // episodesReversed from app_globals.js
             window._detailsDownloadMode = false;
             window._detailsParsedEpisodes = parsedEpisodes;
+
+            const safeSourceCode = String(sourceCode || '').replace(/'/g, "\\'");
+            const groupTabsHtml = playableGroups.length > 1 ? `
+                <div id="detailsPlayGroupTabs" class="flex flex-wrap items-center gap-1.5 mb-3">
+                    <span class="text-xs text-slate-400 mr-1">播放線路：</span>
+                    ${playableGroups.map((g, gi) => `
+                        <button type="button" data-group-idx="${gi}" onclick="selectDetailsPlayGroup(${gi}, '${safeSourceCode}')"
+                                class="px-2.5 py-1 text-xs rounded-lg border transition ${gi === 0 ? 'bg-blue-600 border-blue-400 text-white font-semibold' : 'bg-[#0d1526] border-slate-700 text-slate-300 hover:border-sky-400'}">
+                            ${(g.label || `線路 ${gi + 1}`).replace(/</g, '&lt;')} (${g.episodes.length}集)
+                        </button>
+                    `).join('')}
+                </div>
+            ` : '';
+
             modalContent.innerHTML = `
-                <div class="flex flex-wrap justify-end items-center gap-2 mb-2">
-                    <span id="downloadModeHint" class="hidden text-xs text-cyan-400 mr-auto">点击下方集数即可开始下载</span>
-                    <button id="detailsDownloadModeBtn" onclick="toggleDetailsDownloadMode('${sourceCode}')" class="px-3 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition-colors flex items-center space-x-1 text-sm">
+                ${groupTabsHtml}
+                <div class="flex flex-wrap justify-end items-center gap-2 mb-3">
+                    <span id="downloadModeHint" class="hidden text-xs text-sky-400 mr-auto">點選下方集數即可加入背景下載（可連點多集）</span>
+                    <button id="detailsDownloadModeBtn" onclick="toggleDetailsDownloadMode('${safeSourceCode}')" class="px-3 py-1 bg-[#0d1526] hover:bg-[#13203b] border border-slate-700 text-white rounded-lg transition-colors flex items-center space-x-1 text-sm">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
                         </svg>
-                        <span>下载剧集</span>
+                        <span>下載劇集</span>
                     </button>
-                    <button onclick="toggleEpisodeOrder('${sourceCode}')" class="px-3 py-1 bg-[#222] hover:bg-[#333] border border-[#333] rounded-lg transition-colors flex items-center space-x-1 text-sm">
+                    <button onclick="toggleEpisodeOrder('${safeSourceCode}')" class="px-3 py-1 bg-[#0d1526] hover:bg-[#13203b] border border-slate-700 rounded-lg transition-colors flex items-center space-x-1 text-sm">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
                             <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v3.586L7.707 9.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 10.586V7z" clip-rule="evenodd" />
                         </svg>
                         <span>倒序排列</span>
                     </button>
-                    <button title="批量复制播放链接" onclick="copyLinks()" class="px-2 py-1 bg-[#222] hover:bg-[#333] border border-[#333] text-white rounded-lg transition">
+                    <button title="批次複製播放連結" onclick="copyLinks()" class="px-2 py-1 bg-[#0d1526] hover:bg-[#13203b] border border-slate-700 text-white rounded-lg transition">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
                         </svg>
@@ -133,30 +169,55 @@ async function showDetails(id, vod_name, sourceCode) {
                 </div>
             `;
         } else {
-            modalContent.innerHTML = '<p class="text-center text-gray-400 py-8">没有找到可播放的视频</p>';
+            modalContent.innerHTML = '<p class="text-center text-slate-400 py-8">此片源目前沒有可播放的影片線路，請嘗試切換其他片源</p>';
         }
         
         if (modal) modal.classList.remove('hidden');
     } catch (error) {
-        console.error('获取详情错误:', error);
-        let errorMsg = '获取详情失败，请稍后重试';
+        console.error('獲取詳情錯誤:', error);
+        let errorMsg = '取得影片詳情失敗，請稍後再試';
         if (error && error.message && error.message.toLowerCase().includes('json')) {
-            errorMsg = '获取详情失败：返回的数据格式不是有效的JSON。';
+            errorMsg = '取得詳情失敗：回傳資料格式異常';
         } else if (error && error.message) {
-            errorMsg = `获取详情失败：${error.message}`;
+            errorMsg = `取得詳情失敗：${error.message}`;
         }
         if (typeof showToast === 'function') showToast(errorMsg, 'error'); else console.error(errorMsg);
     } finally {
-        if (typeof hideLoading === 'function') hideLoading(); else console.log("Details loading complete."); // Assuming hideLoading is global
+        if (typeof hideLoading === 'function') hideLoading(); else console.log("Details loading complete.");
+    }
+}
+
+function selectDetailsPlayGroup(groupIdx, sourceCode) {
+    const groups = window._detailsPlayGroups;
+    if (!Array.isArray(groups) || !groups[groupIdx]) return;
+    window._detailsActiveGroupIdx = groupIdx;
+    const selected = groups[groupIdx].episodes;
+    window._detailsParsedEpisodes = selected;
+    currentEpisodes = selected.map(ep => ep.url);
+
+    const tabs = document.querySelectorAll('#detailsPlayGroupTabs [data-group-idx]');
+    tabs.forEach(btn => {
+        const idx = parseInt(btn.getAttribute('data-group-idx'), 10);
+        if (idx === groupIdx) {
+            btn.className = 'px-2.5 py-1 text-xs rounded-lg border transition bg-blue-600 border-blue-400 text-white font-semibold';
+        } else {
+            btn.className = 'px-2.5 py-1 text-xs rounded-lg border transition bg-[#0d1526] border-slate-700 text-slate-300 hover:border-sky-400';
+        }
+    });
+
+    const episodesGrid = document.getElementById('episodesGrid');
+    if (episodesGrid) {
+        episodesGrid.innerHTML = renderEpisodes(currentVideoTitle, sourceCode, selected);
     }
 }
 
 function handleEpisodeItemClick(episodeUrl, vodName, sourceCode, realIndex, episodeLabel) {
     if (window._detailsDownloadMode) {
         if (window.VanTVDownload && typeof window.VanTVDownload.downloadVideo === 'function') {
-            window.VanTVDownload.downloadVideo(episodeUrl, vodName, episodeLabel);
+            const poster = window._detailsVideoPoster || '';
+            window.VanTVDownload.downloadVideo(episodeUrl, vodName, episodeLabel, poster);
         } else if (typeof showToast === 'function') {
-            showToast('下载模块未就绪', 'error');
+            showToast('下載模組尚未就緒', 'error');
         }
         return;
     }
@@ -173,13 +234,13 @@ function toggleDetailsDownloadMode(sourceCode) {
     const hint = document.getElementById('downloadModeHint');
     if (btn) {
         if (window._detailsDownloadMode) {
-            btn.classList.remove('bg-[#222]', 'border-[#333]');
-            btn.classList.add('bg-cyan-600', 'border-cyan-400');
-            btn.querySelector('span').textContent = '退出下载';
+            btn.classList.remove('bg-[#0d1526]', 'border-slate-700');
+            btn.classList.add('bg-blue-600', 'border-sky-400');
+            btn.querySelector('span').textContent = '退出下載模式';
         } else {
-            btn.classList.remove('bg-cyan-600', 'border-cyan-400');
-            btn.classList.add('bg-[#222]', 'border-[#333]');
-            btn.querySelector('span').textContent = '下载剧集';
+            btn.classList.remove('bg-blue-600', 'border-sky-400');
+            btn.classList.add('bg-[#0d1526]', 'border-slate-700');
+            btn.querySelector('span').textContent = '下載劇集';
         }
     }
     if (hint) {
