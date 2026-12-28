@@ -117,6 +117,7 @@
         switch (type) {
             case 'movie': return '電影';
             case 'series': return '電視劇';
+            case 'shortdrama': return '短劇';
             case 'anime': return '動漫';
             case 'documentary': return '紀錄片';
             default: return '影視';
@@ -139,6 +140,7 @@
             case 'home': base = '/'; break;
             case 'movies': base = '/movies'; break;
             case 'series': base = '/series'; break;
+            case 'shortdrama': base = '/shortdrama'; break;
             case 'anime': base = '/anime'; break;
             case 'documentary': base = '/documentary'; break;
             case 'country': base = param ? `/country/${encodeURIComponent(param)}` : '/country'; break;
@@ -183,6 +185,7 @@
                 settings: { page: 'settings', param: '' },
                 movies: { page: 'movies', param: '' },
                 series: { page: 'series', param: '' },
+                shortdrama: { page: 'shortdrama', param: '' },
                 mylist: { page: 'mylist', param: '' },
                 downloads: { page: 'downloads', param: '' }
             };
@@ -198,6 +201,7 @@
         if (clean === '/' || clean === '/index.html') return { page: 'home', param: '', query };
         if (clean === '/movies') return { page: 'movies', param: '', query };
         if (clean === '/series') return { page: 'series', param: '', query };
+        if (clean === '/shortdrama') return { page: 'shortdrama', param: '', query };
         if (clean === '/anime') return { page: 'anime', param: '', query };
         if (clean === '/documentary') return { page: 'documentary', param: '', query };
         if (clean === '/country') return { page: 'country', param: '', query };
@@ -523,6 +527,15 @@
                     <div id="v2HomeLatestSeries" class="v2-shelf">${renderSkeletonCards(8, true)}</div>
                 </section>
 
+                <!-- 5B. 紅果短劇精選 -->
+                <section class="v2-section">
+                    <div class="v2-section-header">
+                        <h2 class="v2-section-title">紅果短劇專區</h2>
+                        <button type="button" class="v2-more-link" onclick="VantvApp.navigate('shortdrama')">進入紅果專區 →</button>
+                    </div>
+                    <div id="v2HomeShortDrama" class="v2-shelf">${renderSkeletonCards(8, true)}</div>
+                </section>
+
                 <!-- 6. 動漫專區 -->
                 <section class="v2-section">
                     <div class="v2-section-header">
@@ -732,6 +745,18 @@
             serEl.innerHTML = latestSeries.length > 0
                 ? latestSeries.map(i => renderMediaCard(i, { isShelf: true, showSeriesStatus: true })).join('')
                 : `<div class="v2-empty-state w-full">暫無最新電視劇資料</div>`;
+        }
+
+        // 4B) 紅果短劇精選（異步載入，不拖慢首頁主區塊）
+        if (window.VantvData && typeof window.VantvData.fetchShortDramaFeed === 'function') {
+            window.VantvData.fetchShortDramaFeed({ subTab: 'all', page: 1, maxSources: 2 }).then(sdItems => {
+                const sdEl = document.getElementById('v2HomeShortDrama');
+                if (!sdEl) return;
+                const list = (sdItems || []).slice(0, 18);
+                sdEl.innerHTML = list.length > 0
+                    ? list.map(i => renderMediaCard(i, { isShelf: true, showSeriesStatus: true })).join('')
+                    : `<div class="v2-empty-state w-full">暫無短劇資料，請點右上角「更新片單」重試</div>`;
+            }).catch(() => {});
         }
 
         // 5) 動漫專區
@@ -2312,6 +2337,10 @@
                 document.title = '電視劇 - VANTV';
                 loadSeriesView(false);
                 break;
+            case 'shortdrama':
+                document.title = '紅果短劇專區 - VANTV';
+                loadShortDramaView(false);
+                break;
             case 'anime':
                 document.title = '動漫專區 - VANTV';
                 loadAnimeView(false);
@@ -2356,6 +2385,126 @@
         }
     }
 
+    // =========================================================================
+    // 7C. HONGGUO SHORT DRAMA SECTION (/shortdrama)
+    // =========================================================================
+    const SHORT_DRAMA_TABS = [
+        { key: 'all', label: '全部熱播' },
+        { key: 'reversal', label: '反轉爽劇' },
+        { key: 'modern', label: '現代都市' },
+        { key: 'costume', label: '古裝仙俠' },
+        { key: 'romance', label: '女頻戀愛' },
+        { key: 'suspense', label: '腦洞懸疑' },
+        { key: 'timeshift', label: '年代穿越' }
+    ];
+
+    const shortDramaState = {
+        tab: 'all',
+        page: 1,
+        items: [],
+        keyword: '',
+        loading: false
+    };
+
+    function renderShortDramaShell() {
+        const root = document.getElementById('v2AppRoot');
+        if (!root) return;
+        root.innerHTML = `
+            <div class="v2-container py-6">
+                <div class="v2-section-header flex-wrap gap-3">
+                    <div>
+                        <h1 class="v2-section-title" style="font-size:22px;">紅果短劇專區</h1>
+                        <p class="text-xs text-slate-400 mt-1">每日同步更新 · 聚合多站高清短劇直連（反轉爽劇、現代都市、古裝仙俠、女頻戀愛、腦洞懸疑）</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="search" value="${esc(shortDramaState.keyword)}" placeholder="篩選短劇名稱..."
+                               oninput="VantvApp.filterShortDrama(this.value)"
+                               class="px-3 py-1.5 text-xs rounded-lg bg-[#0d1526] border border-slate-700/60 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-sky-400 w-44 max-w-full">
+                        <button type="button" class="v2-tab" onclick="VantvApp.loadShortDramaView(false)">⟳ 刷新</button>
+                    </div>
+                </div>
+
+                <div class="v2-tabs mb-5">
+                    ${SHORT_DRAMA_TABS.map(t => `
+                        <button type="button" class="v2-tab ${shortDramaState.tab === t.key ? 'active' : ''}" onclick="VantvApp.setShortDramaTab('${t.key}')">${t.label}</button>
+                    `).join('')}
+                </div>
+
+                <div id="v2ShortDramaGrid" class="v2-poster-grid">${renderSkeletonCards(12, false)}</div>
+                <div id="v2ShortDramaFooter" class="mt-6 text-center"></div>
+            </div>
+        `;
+    }
+
+    function renderShortDramaGrid() {
+        const grid = document.getElementById('v2ShortDramaGrid');
+        const footer = document.getElementById('v2ShortDramaFooter');
+        if (!grid) return;
+
+        const kw = shortDramaState.keyword.trim().toLowerCase();
+        const visible = kw
+            ? shortDramaState.items.filter(it => (it.title || '').toLowerCase().includes(kw))
+            : shortDramaState.items;
+
+        if (visible.length === 0) {
+            grid.innerHTML = kw
+                ? `<div class="v2-empty-state col-span-full">找不到符合「${esc(shortDramaState.keyword)}」的短劇，可點此 <button type="button" class="text-sky-400 underline" onclick="VantvApp.navigate('search', '', { q: '${esc(shortDramaState.keyword).replace(/'/g, "\\'")}' })">全站搜尋</button></div>`
+                : `<div class="v2-empty-state col-span-full">此子分類暫無短劇資料，請切換其他分類或點「刷新」重試</div>`;
+        } else {
+            grid.innerHTML = visible.map(item => renderMediaCard(item, { showSeriesStatus: true })).join('');
+        }
+
+        if (footer) {
+            footer.innerHTML = shortDramaState.items.length > 0
+                ? `<button type="button" class="v2-btn-secondary" ${shortDramaState.loading ? 'disabled' : ''} onclick="VantvApp.loadShortDramaView(true)">${shortDramaState.loading ? '載入中...' : '載入更多短劇'}</button>`
+                : '';
+        }
+    }
+
+    async function loadShortDramaView(append = false) {
+        if (!append) {
+            shortDramaState.page = 1;
+            shortDramaState.items = [];
+            renderShortDramaShell();
+        } else {
+            if (shortDramaState.loading) return;
+            shortDramaState.page += 1;
+        }
+        shortDramaState.loading = true;
+        if (append) renderShortDramaGrid();
+
+        try {
+            const fetched = await window.VantvData.fetchShortDramaFeed({
+                subTab: shortDramaState.tab,
+                page: shortDramaState.page,
+                maxSources: 3
+            });
+            if (append) {
+                const existingIds = new Set(shortDramaState.items.map(x => x.id));
+                const next = (fetched || []).filter(x => !existingIds.has(x.id));
+                shortDramaState.items = [...shortDramaState.items, ...next];
+            } else {
+                shortDramaState.items = fetched || [];
+            }
+        } catch (e) {
+            console.warn('[VantvApp] loadShortDramaView failed:', e);
+        } finally {
+            shortDramaState.loading = false;
+            renderShortDramaGrid();
+        }
+    }
+
+    function setShortDramaTab(tab) {
+        if (shortDramaState.tab === tab && shortDramaState.items.length > 0) return;
+        shortDramaState.tab = tab;
+        loadShortDramaView(false);
+    }
+
+    function filterShortDrama(val) {
+        shortDramaState.keyword = val || '';
+        renderShortDramaGrid();
+    }
+
     function initVantv2App() {
         // Override legacy navigateToTab / fillAndSearchWithDouban so existing helpers route smoothly into VANTV 2.0
         window.navigateToTab = function (tabId) {
@@ -2367,6 +2516,7 @@
                 settings: ['settings', ''],
                 movies: ['movies', ''],
                 series: ['series', ''],
+                shortdrama: ['shortdrama', ''],
                 anime: ['anime', ''],
                 documentary: ['documentary', ''],
                 country: ['country', ''],
@@ -2445,6 +2595,9 @@
         updateSeriesFilter,
         resetSeriesFilters,
         loadMoreSeries: () => loadSeriesView(true),
+        setShortDramaTab,
+        loadShortDramaView,
+        filterShortDrama,
         setAnimeTab,
         loadAnimeView,
         loadDocumentaryView,

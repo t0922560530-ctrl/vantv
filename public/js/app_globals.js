@@ -1,15 +1,47 @@
-// 全局变量
-let selectedAPIs = JSON.parse(localStorage.getItem('selectedAPIs') || '["tyyszy","xiaomaomi","dyttzy", "bfzy", "ruyi"]'); // 默认选中天涯资源、暴风资源和如意资源
-let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]'); // 存储自定义API列表
+// 全域變數與片源清單自動清理遷移（v2.0.5）
+const DEFAULT_SELECTED_APIS = ['dyttzy', 'guangsu', 'hongniu', 'jisu', 'baidu', 'wujin', 'hhzy', 'mdzy', 'bfzy', 'lzi', 'zy360', 'ffzy', 'zuid', 'ikun', 'ruyi'];
+let selectedAPIs = (function initSelectedAPIs() {
+    let list;
+    try {
+        const raw = localStorage.getItem('selectedAPIs');
+        list = raw ? JSON.parse(raw) : [...DEFAULT_SELECTED_APIS];
+    } catch (_) {
+        list = [...DEFAULT_SELECTED_APIS];
+    }
+    if (!Array.isArray(list)) list = [...DEFAULT_SELECTED_APIS];
 
-// 添加当前播放的集数索引
+    // Prune any removed/dead built-in IDs while preserving custom_* sources
+    if (typeof API_SITES !== 'undefined') {
+        list = list.filter(id => (typeof id === 'string') && (id.startsWith('custom_') || Object.prototype.hasOwnProperty.call(API_SITES, id)));
+    }
+
+    // One-time v2.0.5 upgrade migration: automatically enable newly added verified sources
+    try {
+        if (localStorage.getItem('vantv_sources_v205') !== '1') {
+            ['lzi', 'guangsu', 'hongniu', 'hhzy', 'wujin', 'mdzy', 'dyttzy'].forEach(id => {
+                if (typeof API_SITES !== 'undefined' && API_SITES[id] && !list.includes(id)) {
+                    list.push(id);
+                }
+            });
+            localStorage.setItem('vantv_sources_v205', '1');
+            localStorage.setItem('selectedAPIs', JSON.stringify(list));
+        }
+    } catch (_) { /* ignore */ }
+
+    if (list.length === 0) {
+        list = [...DEFAULT_SELECTED_APIS];
+        try { localStorage.setItem('selectedAPIs', JSON.stringify(list)); } catch (_) {}
+    }
+    return list;
+})();
+
+let customAPIs = JSON.parse(localStorage.getItem('customAPIs') || '[]'); // 儲存自訂 API 清單
+
+// 目前播放的集數索引
 let currentEpisodeIndex = 0;
-// 添加当前视频的所有集数
+// 目前影片的所有集數
 let currentEpisodes = [];
-// 添加当前视频的标题
+// 目前影片的標題
 let currentVideoTitle = '';
-// 全局变量用于倒序状态
+// 集數倒序狀態
 let episodesReversed = false;
-
-// Note: window.currentDetailContext was removed as per previous comments in the original app.js
-// If any other global variables are identified as needed during further refactoring, they can be added here.

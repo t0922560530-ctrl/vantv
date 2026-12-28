@@ -38,6 +38,7 @@
                 <button type="button" data-v2-nav="home" class="v2-nav-link active" onclick="VantvApp.navigate('home')">首頁</button>
                 <button type="button" data-v2-nav="movies" class="v2-nav-link" onclick="VantvApp.navigate('movies')">電影</button>
                 <button type="button" data-v2-nav="series" class="v2-nav-link" onclick="VantvApp.navigate('series')">電視劇</button>
+                <button type="button" data-v2-nav="shortdrama" class="v2-nav-link" onclick="VantvApp.navigate('shortdrama')">紅果短劇</button>
                 <button type="button" data-v2-nav="anime" class="v2-nav-link" onclick="VantvApp.navigate('anime')">動漫</button>
                 <button type="button" data-v2-nav="documentary" class="v2-nav-link" onclick="VantvApp.navigate('documentary')">紀錄片</button>
                 <button type="button" data-v2-nav="country" class="v2-nav-link" onclick="VantvApp.navigate('country')">國家地區</button>
@@ -84,9 +85,10 @@
         </div>
     </header>
 
-    <!-- 手機版展開分類選單（提供動漫、紀錄片、國家地區、排行榜、下載專區、歷史、設定入口） -->
+    <!-- 手機版展開分類選單（提供紅果短劇、動漫、紀錄片、國家地區、排行榜、下載專區、歷史、設定入口） -->
     <div id="v2MobileMenuPanel" class="v2-mobile-menu-panel hidden">
         <div class="v2-mobile-menu-grid">
+            <button type="button" data-v2-nav="shortdrama" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('shortdrama')">紅果短劇</button>
             <button type="button" data-v2-nav="anime" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('anime')">動漫專區</button>
             <button type="button" data-v2-nav="documentary" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('documentary')">紀錄片</button>
             <button type="button" data-v2-nav="country" class="v2-mobile-menu-btn" onclick="VantvApp.navigate('country')">國家地區</button>

@@ -13,6 +13,10 @@
       "destination": "/public/index.html"
     },
     {
+      "source": "/shortdrama",
+      "destination": "/public/index.html"
+    },
+    {
       "source": "/anime",
       "destination": "/public/index.html"
     },

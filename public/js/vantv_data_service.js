@@ -404,6 +404,15 @@
             const classes = Array.isArray(data.class) ? data.class : [];
             const leafBuckets = { movie: [], series: [], anime: [], documentary: [] };
             const parentFallbacks = { movie: [], series: [], anime: [], documentary: [] };
+            const shortDramaMap = {
+                all: [],
+                reversal: [],
+                modern: [],
+                costume: [],
+                romance: [],
+                suspense: [],
+                timeshift: []
+            };
 
             // Identify parent IDs that have children so we NEVER query empty parent containers (e.g., t=1 returning 1998 orphan)
             const parentIdsWithChildren = new Set();
@@ -413,7 +422,7 @@
             }
 
             // Determine top-level parent IDs by name
-            let movieParentId = 1, seriesParentId = 2, animeParentId = 4;
+            let movieParentId = 1, seriesParentId = 2, animeParentId = 4, shortDramaParentId = -1;
             for (const c of classes) {
                 const pid = Number(c.type_pid || 0);
                 const id = Number(c.type_id);
@@ -422,6 +431,7 @@
                     if (/电影|電影/.test(name)) movieParentId = id;
                     else if (/连续|連續|电视|電視/.test(name)) seriesParentId = id;
                     else if (/动漫|動漫|动画|動畫/.test(name)) animeParentId = id;
+                    else if (/短剧|短劇|爽文/.test(name)) shortDramaParentId = id;
                 }
             }
 
@@ -430,9 +440,28 @@
                 const pid = Number(c.type_pid || 0);
                 const id = Number(c.type_id);
                 if (!id) continue;
-                if (/福利|伦理|倫理|里番|解说|解說|预告|預告|体育|體育|足球|篮球|短剧|短劇/.test(name)) continue;
+                if (/福利|伦理|倫理|里番|擦边|擦邊|解说|解說|预告|預告|体育|體育|足球|篮球/.test(name)) continue;
 
                 const isContainerParent = pid === 0 && parentIdsWithChildren.has(id);
+
+                // Short drama / Hongguo-style short drama detection (kept strictly separate from movies/series)
+                const isShortDramaCat = (shortDramaParentId > 0 && pid === shortDramaParentId)
+                    || /短剧|短劇|爽文|反转爽|反轉爽|现代都市|現代都市|都市脑洞|都市腦洞|古装仙侠|古裝仙俠|女频恋爱|女頻戀愛|脑洞悬疑|腦洞懸疑|年代穿越|成长逆袭|成長逆襲/.test(name);
+
+                if (isShortDramaCat) {
+                    if (!isContainerParent) {
+                        if (/反转|反轉|逆袭|逆襲/.test(name)) shortDramaMap.reversal.push(id);
+                        if (/现代都市|現代都市|都市/.test(name)) shortDramaMap.modern.push(id);
+                        if (/古装|古裝|仙侠|仙俠/.test(name)) shortDramaMap.costume.push(id);
+                        if (/女频|女頻|恋爱|戀愛|甜宠|甜寵/.test(name)) shortDramaMap.romance.push(id);
+                        if (/脑洞|腦洞|悬疑|懸疑/.test(name)) shortDramaMap.suspense.push(id);
+                        if (/年代|穿越/.test(name)) shortDramaMap.timeshift.push(id);
+                        shortDramaMap.all.push(id);
+                    } else if (shortDramaMap.all.length === 0) {
+                        shortDramaMap.all.push(id);
+                    }
+                    continue;
+                }
 
                 if (/纪录|記錄|记录|紀錄/.test(name)) {
                     leafBuckets.documentary.push({ id, name, priority: 10 });
@@ -460,15 +489,82 @@
                 movie: finalize(leafBuckets.movie, parentFallbacks.movie),
                 series: finalize(leafBuckets.series, parentFallbacks.series),
                 anime: finalize(leafBuckets.anime, parentFallbacks.anime),
-                documentary: finalize(leafBuckets.documentary, parentFallbacks.documentary)
+                documentary: finalize(leafBuckets.documentary, parentFallbacks.documentary),
+                shortdrama: shortDramaMap
             };
 
             sourceCategoryCache.set(source.code, buckets);
             return buckets;
         } catch (e) {
             console.warn(`[VantvData] Category fetch failed for ${source.code}:`, e.message);
-            return { movie: [], series: [], anime: [], documentary: [] };
+            return {
+                movie: [], series: [], anime: [], documentary: [],
+                shortdrama: { all: [], reversal: [], modern: [], costume: [], romance: [], suspense: [], timeshift: [] }
+            };
         }
+    }
+
+    async function fetchShortDramaFeed({ subTab = 'all', page = 1, maxSources = 3 } = {}) {
+        const allSources = getActiveVodSources();
+        // Prioritize rich short-drama sources first (wujin, zuid, jisu, guangsu, hongniu, hhzy, baidu, bfzy)
+        const preferredOrder = ['wujin', 'zuid', 'jisu', 'guangsu', 'hongniu', 'hhzy', 'baidu', 'bfzy', 'dyttzy', 'ikun', 'ffzy', 'mdzy', 'lzi', 'zy360', 'ruyi'];
+        const sortedSources = [...allSources].sort((a, b) => {
+            const ia = preferredOrder.indexOf(a.code);
+            const ib = preferredOrder.indexOf(b.code);
+            return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        }).slice(0, maxSources);
+
+        const cacheKey = `shortdrama:${subTab}:${page}:${sortedSources.map(s => s.code).join(',')}`;
+        const cachedEntry = memoryCache.get(cacheKey);
+        if (cachedEntry && (Date.now() - cachedEntry.ts) < CACHE_TTL_MS) {
+            return cachedEntry.data;
+        }
+
+        const jobs = sortedSources.map(async (src) => {
+            try {
+                const cats = await getSourceCategories(src);
+                const sd = cats.shortdrama || {};
+                const catIds = Array.isArray(sd[subTab]) && sd[subTab].length > 0 ? sd[subTab] : (subTab === 'all' ? (sd.all || []) : []);
+                if (catIds.length === 0 && subTab !== 'all') {
+                    return [];
+                }
+                const targetIds = catIds.slice(0, subTab === 'all' ? 3 : 2);
+                const perCat = await Promise.all(targetIds.map(async (catId) => {
+                    try {
+                        const url = `${src.api}/api.php/provide/vod/?ac=videolist&pg=${page}&t=${catId}`;
+                        const data = await httpGetJson(url, {}, 9);
+                        const rawList = Array.isArray(data.list) ? data.list : [];
+                        return rawList.map(raw => {
+                            const item = normalizeVodItem(raw, src);
+                            item.media_type = 'shortdrama';
+                            return item;
+                        });
+                    } catch (_) {
+                        return [];
+                    }
+                }));
+                return perCat.flat();
+            } catch (_) {
+                return [];
+            }
+        });
+
+        const settled = await Promise.all(jobs);
+        const dedup = new Map();
+        for (const list of settled) {
+            for (const item of list) {
+                if (!item || !item.title) continue;
+                if (isAdultItem(item) || /福利|伦理|倫理|擦边|擦邊/.test(String(item.title))) continue;
+                const key = `shortdrama:${item.title.toLowerCase()}`;
+                const existing = dedup.get(key);
+                if (!existing || (item.published_at > existing.published_at) || (!existing.description && item.description)) {
+                    dedup.set(key, item);
+                }
+            }
+        }
+        const sorted = sortMediaItems(Array.from(dedup.values()), 'published_at');
+        memoryCache.set(cacheKey, { ts: Date.now(), data: sorted });
+        return sorted;
     }
 
     async function fetchVodFeed({ mediaType = 'all', page = 1, maxSources = 2 } = {}) {
@@ -761,6 +857,7 @@
         getActiveVodSources,
         fetchVodFeed,
         fetchVodMultiPage,
+        fetchShortDramaFeed,
         fetchDoubanFeed,
         searchAllVodSources,
         detectAnimeSubType,
