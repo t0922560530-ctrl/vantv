@@ -40,15 +40,13 @@
         { label: '災難', match: ['灾难', '災難'] }
     ];
 
+    // 依當年自動產生，跨年不用改程式
     const YEAR_OPTIONS = [
         { label: '全部年份', value: '' },
-        { label: '2026', value: '2026', range: '2026,2026' },
-        { label: '2025', value: '2025', range: '2025,2025' },
-        { label: '2024', value: '2024', range: '2024,2024' },
-        { label: '2023', value: '2023', range: '2023,2023' },
-        { label: '2022', value: '2022', range: '2022,2022' },
-        { label: '2021', value: '2021', range: '2021,2021' },
-        { label: '2020', value: '2020', range: '2020,2020' },
+        ...Array.from({ length: new Date().getFullYear() - 2019 }, (_, i) => {
+            const y = String(new Date().getFullYear() - i);
+            return { label: y, value: y, range: `${y},${y}` };
+        }),
         { label: '2010年代', value: '2010s', range: '2010,2019' },
         { label: '2000年代', value: '2000s', range: '2000,2009' },
         { label: '更早', value: 'older', range: '1900,1999' }

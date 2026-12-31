@@ -883,32 +883,14 @@
 
         let items = [];
         if (tab === 'weekly_hot') {
-            // Strictly prioritize THIS year (e.g. 2026) so older-year mega-hits don't crowd 本週熱門
-            const targetRange = explicitYearRange || `${currentYear},${currentYear}`;
+            // 抓去年＋今年，避免一月初榜單只剩少數剛建檔的新片
             items = await window.VantvData.fetchDoubanFeed({
                 sort: 'T',
                 tags: doubanTag,
-                year_range: targetRange,
+                year_range: explicitYearRange || `${currentYear - 1},${currentYear}`,
                 start,
                 mediaTypeHint: hint
             });
-            // Only supplement from prior year if fewer than 8 titles exist (e.g. early January of a brand-new year)
-            if (start === 0 && !explicitYearRange && items.length < 8) {
-                const more = await window.VantvData.fetchDoubanFeed({
-                    sort: 'T',
-                    tags: doubanTag,
-                    year_range: `${currentYear - 1},${currentYear}`,
-                    start: 0,
-                    mediaTypeHint: hint
-                });
-                const seen = new Set(items.map(x => x.title.toLowerCase()));
-                for (const m of more) {
-                    if (!seen.has(m.title.toLowerCase())) {
-                        items.push(m);
-                        seen.add(m.title.toLowerCase());
-                    }
-                }
-            }
         } else if (tab === 'top_rated') {
             items = await window.VantvData.fetchDoubanFeed({
                 sort: 'S',
@@ -1427,6 +1409,12 @@
                 mediaTypeHint: 'anime'
             });
         }
+        // 記住豆瓣熱度名次；載入更多時沿用
+        if (!append) {
+            animeState.hotRank = new Map(animeState.tab === 'hot'
+                ? doubanAnime.map((it, i) => [it.title.toLowerCase(), i])
+                : []);
+        }
         const dedup = new Map();
         for (const it of [...animeState.items, ...vodAnime, ...doubanAnime]) {
             const k = it.title.toLowerCase();
@@ -1440,6 +1428,10 @@
             filtered = filtered.filter(i => i.provider === 'douban' || window.VantvData.detectAnimeSubType(i) === 'anime_movie');
         } else if (animeState.tab === 'anime_series') {
             filtered = filtered.filter(i => window.VantvData.detectAnimeSubType(i) === 'anime_series');
+        } else if (animeState.tab === 'hot') {
+            // 上榜的依名次排前面，其餘維持原順序
+            const rank = it => animeState.hotRank.get(it.title.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
+            filtered = [...filtered].sort((a, b) => rank(a) - rank(b));
         } else if (animeState.tab === 'latest') {
             filtered = window.VantvData.sortMediaItems(filtered, 'published_at');
         }
