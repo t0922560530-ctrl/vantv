@@ -474,6 +474,8 @@ pub fn run() {
         downloader::cleanup_temp_file,
         downloader::save_file_desktop,
         downloader::list_downloaded_videos,
+        downloader::get_desktop_offline_video_url,
+        downloader::open_downloads_folder,
         downloader::open_local_video,
         downloader::delete_local_video,
         downloader::open_external_url,

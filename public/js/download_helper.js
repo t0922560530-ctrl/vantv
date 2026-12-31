@@ -1248,7 +1248,47 @@
                 return { ok: false, error: e.message || String(e) };
             }
         }
+        const invoke = getTauriInvoke();
+        if (invoke) {
+            try {
+                const res = await invoke('get_desktop_offline_video_url', { path: uriOrPath });
+                if (res && res.ok && res.url) {
+                    return {
+                        ok: true,
+                        url: res.url,
+                        mimeType: res.mime_type || mimeType || 'video/mp4'
+                    };
+                }
+                return {
+                    ok: false,
+                    fallbackExternal: !!(res && res.fallback_external),
+                    error: (res && res.error) || '將以系統預設播放器開啟'
+                };
+            } catch (e) {
+                console.warn('[VanTVDownload] get_desktop_offline_video_url failed:', e);
+            }
+        }
         return { ok: false, fallbackExternal: true, error: '目前平台將以系統播放器開啟' };
+    }
+
+    async function openDownloadsFolder() {
+        if (isAndroidNative()) {
+            notifyUser('檔案已儲存在手機「下載 / vantv」資料夾，或可直接在下載專區播放', 'info');
+            return false;
+        }
+        const invoke = getTauriInvoke();
+        if (invoke) {
+            try {
+                await invoke('open_downloads_folder');
+                return true;
+            } catch (e) {
+                const msg = typeof e === 'string' ? e : (e && e.message ? e.message : String(e));
+                notifyUser(`無法開啟資料夾：${msg}`, 'error');
+                return false;
+            }
+        }
+        notifyUser('僅電腦版 App 支援一鍵開啟本機資料夾', 'info');
+        return false;
     }
 
     function setScreenOrientation(mode = 'auto') {
@@ -1296,6 +1336,7 @@
         clearFinishedTasks,
         listDownloadedVideos,
         getPlayableOfflineUrl,
+        openDownloadsFolder,
         setScreenOrientation,
         openDownloadedVideo,
         deleteDownloadedVideo,

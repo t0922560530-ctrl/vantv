@@ -518,12 +518,14 @@ function initPlayer(videoUrl, sourceCode) {
             try {
                 let success = false;
                 if (window.__TAURI__ && window.__TAURI__.window) {
-                    if (window.__TAURI__.window.appWindow) { 
+                    if (typeof window.__TAURI__.window.getCurrentWindow === 'function') {
+                        await window.__TAURI__.window.getCurrentWindow().setFullscreen(true);
+                        success = true;
+                    } else if (window.__TAURI__.window.appWindow) {
                         await window.__TAURI__.window.appWindow.setFullscreen(true);
                         success = true;
-                    } else if (window.__TAURI__.window.getCurrent) { 
-                        const { getCurrent } = window.__TAURI__.window;
-                        await getCurrent().setFullscreen(true);
+                    } else if (typeof window.__TAURI__.window.getCurrent === 'function') {
+                        await window.__TAURI__.window.getCurrent().setFullscreen(true);
                         success = true;
                     }
                 }
@@ -571,12 +573,14 @@ function initPlayer(videoUrl, sourceCode) {
             try {
                 let success = false;
                 if (window.__TAURI__ && window.__TAURI__.window) {
-                    if (window.__TAURI__.window.appWindow) {
+                    if (typeof window.__TAURI__.window.getCurrentWindow === 'function') {
+                        await window.__TAURI__.window.getCurrentWindow().setFullscreen(false);
+                        success = true;
+                    } else if (window.__TAURI__.window.appWindow) {
                         await window.__TAURI__.window.appWindow.setFullscreen(false);
                         success = true;
-                    } else if (window.__TAURI__.window.getCurrent) {
-                        const { getCurrent } = window.__TAURI__.window;
-                        await getCurrent().setFullscreen(false);
+                    } else if (typeof window.__TAURI__.window.getCurrent === 'function') {
+                        await window.__TAURI__.window.getCurrent().setFullscreen(false);
                         success = true;
                     }
                 }

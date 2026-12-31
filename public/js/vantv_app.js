@@ -1955,6 +1955,31 @@
         };
         offlineFsListener = onFsChange;
         document.addEventListener('fullscreenchange', offlineFsListener);
+
+        offlineKeyListener = (ev) => {
+            if (!document.getElementById('v2OfflinePlayerOverlay')) return;
+            const tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : '';
+            if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+            if (ev.key === 'Escape' && !document.fullscreenElement) {
+                ev.preventDefault();
+                closeOfflinePlayer();
+            } else if (ev.key === ' ' || ev.code === 'Space') {
+                ev.preventDefault();
+                if (video.paused) video.play().catch(() => {});
+                else video.pause();
+            } else if (ev.key === 'ArrowLeft') {
+                ev.preventDefault();
+                seekOfflineVideo(-10);
+            } else if (ev.key === 'ArrowRight') {
+                ev.preventDefault();
+                seekOfflineVideo(10);
+            } else if (ev.key === 'f' || ev.key === 'F') {
+                ev.preventDefault();
+                toggleOfflineFullscreen();
+            }
+        };
+        document.addEventListener('keydown', offlineKeyListener);
+
         video.addEventListener('pause', saveOfflinePlaybackPosition);
         offlinePosTimer = setInterval(saveOfflinePlaybackPosition, 3000);
     }
@@ -1965,7 +1990,8 @@
 
         if (typeof window.VanTVDownload.getPlayableOfflineUrl === 'function') {
             const isLegacyTs = (item.ext || '').toUpperCase() === 'TS';
-            if (isLegacyTs && typeof showLoading === 'function') {
+            const isAndroid = typeof window.VanTVDownload.isAndroidNative === 'function' && window.VanTVDownload.isAndroidNative();
+            if (isAndroid && isLegacyTs && typeof showLoading === 'function') {
                 showLoading('正在將舊版 TS 影片無損轉為內建播放格式...');
             }
             try {
@@ -2023,15 +2049,21 @@
             window.VanTVDownload.hideDownloadManager(false);
         }
 
+        const isDesktopTauri = !!(window.VanTVDownload &&
+            typeof window.VanTVDownload.getTauriInvoke === 'function' &&
+            window.VanTVDownload.getTauriInvoke() &&
+            (!window.VanTVDownload.isAndroidNative || !window.VanTVDownload.isAndroidNative()));
+
         const savedCount = window.VantvData.loadMyList().length;
         root.innerHTML = `
             <div class="v2-container py-6">
                 <div class="v2-section-header flex-wrap gap-3">
                     <div>
                         <h1 class="v2-section-title" style="font-size:22px;">下載專區</h1>
-                        <p id="v2DlStoragePath" class="text-xs text-slate-400 mt-1">儲存位置：手機儲存空間 / Download / vantv</p>
+                        <p id="v2DlStoragePath" class="text-xs text-slate-400 mt-1">儲存位置：${isDesktopTauri ? '本機 下載 / vantv 資料夾' : '手機儲存空間 / Download / vantv'}</p>
                     </div>
                     <div class="flex items-center gap-2">
+                        ${isDesktopTauri ? `<button type="button" class="v2-tab" onclick="if(window.VanTVDownload) window.VanTVDownload.openDownloadsFolder()">📂 開啟資料夾</button>` : ''}
                         <button type="button" class="v2-tab" onclick="VantvApp.refreshDownloadedVideos()">⟳ 重新整理</button>
                     </div>
                 </div>

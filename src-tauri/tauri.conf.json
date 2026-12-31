@@ -1,21 +1,25 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "vantv",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "identifier": "com.vantv.app",
   "build": {
     "frontendDist": "../public",
     "beforeDevCommand": ""
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
-        "title": "vantv",
-        "width": 800,
-        "height": 600,
+        "title": "VANTV",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 380,
+        "minHeight": 580,
+        "center": true,
         "resizable": true,
         "fullscreen": false,
-        "decorations": false,
+        "decorations": true,
         "maximized": true
       }
     ],

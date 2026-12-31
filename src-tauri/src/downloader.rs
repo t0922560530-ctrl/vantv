@@ -1094,6 +1094,416 @@ pub async fn list_downloaded_videos(
     Ok(items)
 }
 
+#[cfg(target_os = "windows")]
+fn clean_windows_path(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn clean_windows_path(p: &Path) -> String {
+    p.to_string_lossy().to_string()
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct DesktopPlayableUrlResponse {
+    pub ok: bool,
+    pub url: Option<String>,
+    pub mime_type: Option<String>,
+    pub fallback_external: bool,
+    pub error: Option<String>,
+}
+
+#[cfg(not(target_os = "android"))]
+mod desktop_http {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+    use std::net::{TcpListener, TcpStream};
+
+    struct VideoEntry {
+        path: PathBuf,
+        mime: String,
+    }
+
+    struct ServerState {
+        port: u16,
+        token: String,
+        next_id: u64,
+        entries: HashMap<String, VideoEntry>,
+    }
+
+    static DESKTOP_VIDEO_SERVER: Lazy<Mutex<Option<ServerState>>> =
+        Lazy::new(|| Mutex::new(None));
+
+    fn percent_decode(input: &str) -> String {
+        urlencoding::decode(input)
+            .map(|c| c.into_owned())
+            .unwrap_or_else(|_| input.to_string())
+    }
+
+    fn send_simple(stream: &mut TcpStream, status: u16, reason: &str) {
+        let body = reason.as_bytes();
+        let hdr = format!(
+            "HTTP/1.1 {} {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+            status,
+            reason,
+            body.len()
+        );
+        let _ = stream.write_all(hdr.as_bytes());
+        let _ = stream.write_all(body);
+        let _ = stream.flush();
+    }
+
+    fn handle_client(mut stream: TcpStream, expected_token: &str) {
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(15)));
+        let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(15)));
+
+        let cloned = match stream.try_clone() {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+        let mut reader = BufReader::new(cloned);
+        let mut request_line = String::new();
+        if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
+            return;
+        }
+        let parts: Vec<&str> = request_line.trim_end().split_whitespace().collect();
+        if parts.len() < 2 {
+            send_simple(&mut stream, 400, "Bad Request");
+            return;
+        }
+        let method = parts[0].to_ascii_uppercase();
+        let full_path = parts[1];
+
+        let mut range_header: Option<String> = None;
+        loop {
+            let mut line = String::new();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
+                    if trimmed.is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = trimmed.split_once(':') {
+                        if k.trim().eq_ignore_ascii_case("range") {
+                            range_header = Some(v.trim().to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        if method == "OPTIONS" {
+            let hdr = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\nAccess-Control-Allow-Headers: Range\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(hdr.as_bytes());
+            let _ = stream.flush();
+            return;
+        }
+
+        let query = full_path.split_once('?').map(|x| x.1).unwrap_or("");
+        let mut req_token = String::new();
+        let mut req_id = String::new();
+        for pair in query.split('&') {
+            if let Some((k, v)) = pair.split_once('=') {
+                if k == "token" {
+                    req_token = percent_decode(v);
+                } else if k == "id" {
+                    req_id = percent_decode(v);
+                }
+            }
+        }
+
+        if req_token != expected_token {
+            send_simple(&mut stream, 403, "Forbidden");
+            return;
+        }
+
+        let entry = {
+            let guard = match DESKTOP_VIDEO_SERVER.lock() {
+                Ok(g) => g,
+                Err(_) => return,
+            };
+            guard
+                .as_ref()
+                .and_then(|s| s.entries.get(&req_id))
+                .map(|e| (e.path.clone(), e.mime.clone()))
+        };
+
+        let (file_path, mime) = match entry {
+            Some(v) => v,
+            None => {
+                send_simple(&mut stream, 404, "Not Found");
+                return;
+            }
+        };
+
+        let mut file = match std::fs::File::open(&file_path) {
+            Ok(f) => f,
+            Err(_) => {
+                send_simple(&mut stream, 404, "File Not Found");
+                return;
+            }
+        };
+        let total_len = match file.metadata() {
+            Ok(m) => m.len(),
+            Err(_) => {
+                send_simple(&mut stream, 404, "File Metadata Error");
+                return;
+            }
+        };
+        if total_len == 0 {
+            send_simple(&mut stream, 404, "Empty File");
+            return;
+        }
+
+        let mut start = 0u64;
+        let mut end = total_len - 1;
+        let mut partial = false;
+
+        if let Some(rh) = range_header {
+            if let Some(spec) = rh.strip_prefix("bytes=") {
+                let first_spec = spec.split(',').next().unwrap_or("").trim();
+                if let Some((s_str, e_str)) = first_spec.split_once('-') {
+                    let s_trim = s_str.trim();
+                    let e_trim = e_str.trim();
+                    if s_trim.is_empty() && !e_trim.is_empty() {
+                        if let Ok(suffix) = e_trim.parse::<u64>() {
+                            start = total_len.saturating_sub(suffix);
+                            partial = true;
+                        }
+                    } else if !s_trim.is_empty() {
+                        if let Ok(parsed_start) = s_trim.parse::<u64>() {
+                            start = parsed_start;
+                            if !e_trim.is_empty() {
+                                if let Ok(parsed_end) = e_trim.parse::<u64>() {
+                                    end = parsed_end.min(total_len - 1);
+                                }
+                            }
+                            partial = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        if start >= total_len || start > end {
+            let hdr = format!(
+                "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+                total_len
+            );
+            let _ = stream.write_all(hdr.as_bytes());
+            let _ = stream.flush();
+            return;
+        }
+
+        let content_len = end - start + 1;
+        let mut hdr = String::new();
+        if partial {
+            hdr.push_str("HTTP/1.1 206 Partial Content\r\n");
+            hdr.push_str(&format!("Content-Range: bytes {}-{}/{}\r\n", start, end, total_len));
+        } else {
+            hdr.push_str("HTTP/1.1 200 OK\r\n");
+        }
+        hdr.push_str(&format!("Content-Type: {}\r\n", mime));
+        hdr.push_str("Accept-Ranges: bytes\r\n");
+        hdr.push_str(&format!("Content-Length: {}\r\n", content_len));
+        hdr.push_str("Access-Control-Allow-Origin: *\r\n");
+        hdr.push_str("Cache-Control: no-store\r\n");
+        hdr.push_str("Connection: close\r\n\r\n");
+
+        if stream.write_all(hdr.as_bytes()).is_err() {
+            return;
+        }
+        if method == "HEAD" {
+            let _ = stream.flush();
+            return;
+        }
+        if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
+            return;
+        }
+
+        let mut buf = [0u8; 64 * 1024];
+        let mut remaining = content_len;
+        while remaining > 0 {
+            let to_read = (remaining as usize).min(buf.len());
+            match file.read(&mut buf[..to_read]) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if stream.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                    remaining -= n as u64;
+                }
+                Err(_) => break,
+            }
+        }
+        let _ = stream.flush();
+    }
+
+    pub fn register_video(path: PathBuf, mime: String) -> Result<String, String> {
+        let mut guard = DESKTOP_VIDEO_SERVER
+            .lock()
+            .map_err(|_| "離線伺服器鎖定失敗".to_string())?;
+
+        if guard.is_none() {
+            let listener = TcpListener::bind("127.0.0.1:0")
+                .map_err(|e| format!("無法啟動離線播放串流服務: {}", e))?;
+            let port = listener
+                .local_addr()
+                .map_err(|e| format!("無法取得串流埠號: {}", e))?
+                .port();
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(123456789);
+            let token = format!("vtv{:x}", nanos);
+            let token_clone = token.clone();
+
+            std::thread::spawn(move || {
+                for conn in listener.incoming() {
+                    if let Ok(stream) = conn {
+                        let t = token_clone.clone();
+                        std::thread::spawn(move || handle_client(stream, &t));
+                    }
+                }
+            });
+
+            *guard = Some(ServerState {
+                port,
+                token,
+                next_id: 1,
+                entries: HashMap::new(),
+            });
+        }
+
+        let state = guard.as_mut().unwrap();
+        let id = format!("v{}", state.next_id);
+        state.next_id += 1;
+        if state.entries.len() > 64 {
+            state.entries.clear();
+        }
+        state.entries.insert(id.clone(), VideoEntry { path, mime });
+
+        Ok(format!(
+            "http://127.0.0.1:{}/video?token={}&id={}",
+            state.port, state.token, id
+        ))
+    }
+}
+
+#[tauri::command]
+pub fn get_desktop_offline_video_url(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<DesktopPlayableUrlResponse, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, path);
+        return Ok(DesktopPlayableUrlResponse {
+            ok: false,
+            url: None,
+            mime_type: None,
+            fallback_external: true,
+            error: Some("Android 請使用 AndroidBridge.getPlayableOfflineUrl".to_string()),
+        });
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        let dir = desktop_downloads_dir(&app)?;
+        let target = PathBuf::from(path.trim());
+        if !target.exists() || !target.is_file() {
+            return Ok(DesktopPlayableUrlResponse {
+                ok: false,
+                url: None,
+                mime_type: None,
+                fallback_external: false,
+                error: Some("影片檔案不存在".to_string()),
+            });
+        }
+        let canon_base = dir.canonicalize().unwrap_or(dir);
+        let canon_target = target.canonicalize().unwrap_or(target);
+        if !canon_target.starts_with(&canon_base) {
+            return Ok(DesktopPlayableUrlResponse {
+                ok: false,
+                url: None,
+                mime_type: None,
+                fallback_external: false,
+                error: Some("無效的影片檔案路徑".to_string()),
+            });
+        }
+
+        let ext = canon_target
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+
+        if matches!(ext.as_str(), "mp4" | "m4v" | "webm") {
+            let mime = guess_video_mime_by_ext(&ext).to_string();
+            let stream_url = desktop_http::register_video(canon_target, mime.clone())?;
+            return Ok(DesktopPlayableUrlResponse {
+                ok: true,
+                url: Some(stream_url),
+                mime_type: Some(mime),
+                fallback_external: false,
+                error: None,
+            });
+        }
+
+        Ok(DesktopPlayableUrlResponse {
+            ok: false,
+            url: None,
+            mime_type: None,
+            fallback_external: true,
+            error: Some("此影片格式將使用系統播放器開啟".to_string()),
+        })
+    }
+}
+
+#[tauri::command]
+pub fn open_downloads_folder(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = desktop_downloads_dir(&app)?;
+    if !dir.exists() {
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("無法建立下載資料夾: {}", e))?;
+    }
+    let clean_dir = clean_windows_path(&dir.canonicalize().unwrap_or(dir));
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(&clean_dir)
+            .spawn()
+            .map_err(|e| format!("無法開啟下載資料夾: {}", e))?;
+        return Ok(clean_dir);
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&clean_dir)
+            .spawn()
+            .map_err(|e| format!("無法開啟下載資料夾: {}", e))?;
+        return Ok(clean_dir);
+    }
+
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&clean_dir)
+            .spawn()
+            .map_err(|e| format!("無法開啟下載資料夾: {}", e))?;
+        return Ok(clean_dir);
+    }
+
+    #[cfg(target_os = "android")]
+    {
+        Err("Android 請在系統檔案管理員查看 Download/vantv".to_string())
+    }
+}
+
 #[tauri::command]
 pub fn open_local_video(app: tauri::AppHandle, path: String) -> Result<(), String> {
     let dir = desktop_downloads_dir(&app)?;
@@ -1106,11 +1516,12 @@ pub fn open_local_video(app: tauri::AppHandle, path: String) -> Result<(), Strin
     if !canon_target.starts_with(&canon_base) {
         return Err("無效的影片檔案路徑".to_string());
     }
+    let clean_target = clean_windows_path(&canon_target);
 
     #[cfg(target_os = "windows")]
     {
         std::process::Command::new("cmd")
-            .args(["/C", "start", "", &canon_target.to_string_lossy()])
+            .args(["/C", "start", "", &clean_target])
             .spawn()
             .map_err(|e| format!("無法開啟影片: {}", e))?;
         return Ok(());
@@ -1119,7 +1530,7 @@ pub fn open_local_video(app: tauri::AppHandle, path: String) -> Result<(), Strin
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
-            .arg(&canon_target)
+            .arg(&clean_target)
             .spawn()
             .map_err(|e| format!("無法開啟影片: {}", e))?;
         return Ok(());
@@ -1128,7 +1539,7 @@ pub fn open_local_video(app: tauri::AppHandle, path: String) -> Result<(), Strin
     #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
     {
         std::process::Command::new("xdg-open")
-            .arg(&canon_target)
+            .arg(&clean_target)
             .spawn()
             .map_err(|e| format!("無法開啟影片: {}", e))?;
         return Ok(());
