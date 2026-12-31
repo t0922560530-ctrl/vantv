@@ -79,6 +79,7 @@
     const rankingState = {
         mediaType: 'all', // all | movie | series | anime | documentary | variety
         tab: 'weekly_hot', // weekly_hot | top_rated | most_viewed
+        year: '', // '' means smart recency (current year for weekly_hot)
         start: 0,
         items: [],
         loading: false
@@ -96,6 +97,8 @@
         genre: '',
         minRating: '',
         sort: 'published_at',
+        page: 1,
+        start: 0,
         rawItems: [],
         doubanItems: [],
         loading: false,
@@ -869,26 +872,32 @@
             : `<div class="v2-empty-state w-full">暫無排行榜資料</div>`;
     }
 
-    async function fetchRankingItems(tab, mediaType = 'all', start = 0) {
+    async function fetchRankingItems(tab, mediaType = 'all', start = 0, yearVal = '') {
         const currentYear = new Date().getFullYear();
         const typeList = window.VantvData.RANKING_TYPES || [];
         const typeCfg = typeList.find(r => r.slug === mediaType) || { slug: 'all', doubanTag: '' };
         const doubanTag = typeCfg.doubanTag || '';
         const hint = mediaType || 'all';
+        const yCfg = yearVal ? (window.VantvData.YEAR_OPTIONS || []).find(y => y.value === yearVal) : null;
+        const explicitYearRange = yCfg && yCfg.range ? yCfg.range : '';
 
         let items = [];
         if (tab === 'weekly_hot') {
+            // Strictly prioritize THIS year (e.g. 2026) so older-year mega-hits don't crowd 本週熱門
+            const targetRange = explicitYearRange || `${currentYear},${currentYear}`;
             items = await window.VantvData.fetchDoubanFeed({
                 sort: 'T',
                 tags: doubanTag,
-                year_range: `${currentYear - 1},${currentYear}`,
+                year_range: targetRange,
                 start,
                 mediaTypeHint: hint
             });
-            if (start === 0 && items.length < 6) {
+            // Only supplement from prior year if fewer than 8 titles exist (e.g. early January of a brand-new year)
+            if (start === 0 && !explicitYearRange && items.length < 8) {
                 const more = await window.VantvData.fetchDoubanFeed({
                     sort: 'T',
                     tags: doubanTag,
+                    year_range: `${currentYear - 1},${currentYear}`,
                     start: 0,
                     mediaTypeHint: hint
                 });
@@ -904,12 +913,13 @@
             items = await window.VantvData.fetchDoubanFeed({
                 sort: 'S',
                 tags: doubanTag,
+                year_range: explicitYearRange,
                 start,
                 mediaTypeHint: hint
             });
         } else {
-            // most_viewed: check real vod_hits first for the chosen category; fallback to Douban sort=T
-            if (start === 0 && mediaType !== 'variety') {
+            // most_viewed: check real vod_hits first for the chosen category; fallback to recent (2025-2026) high-view titles
+            if (start === 0 && !explicitYearRange && mediaType !== 'variety') {
                 const pool = (mediaType === 'all' && homeState.vodPool.length > 0)
                     ? homeState.vodPool
                     : await window.VantvData.fetchVodMultiPage({ mediaType: mediaType === 'all' ? 'all' : mediaType, pages: [1, 2], maxSources: 2 });
@@ -921,6 +931,7 @@
             items = await window.VantvData.fetchDoubanFeed({
                 sort: 'T',
                 tags: doubanTag,
+                year_range: explicitYearRange || `${currentYear - 1},${currentYear}`,
                 start,
                 mediaTypeHint: hint
             });
@@ -1185,6 +1196,7 @@
                     </div>
                 </div>
 
+                <div id="v2SeriesNotice" class="hidden mb-4 px-3.5 py-2.5 rounded-xl bg-sky-950/40 border border-sky-500/30 text-xs text-sky-200"></div>
                 <div id="v2SeriesGrid" class="v2-poster-grid">${renderSkeletonCards(12)}</div>
                 <div class="mt-6 text-center">
                     <button id="v2SeriesLoadMore" type="button" class="v2-btn-secondary" onclick="VantvApp.loadMoreSeries()">載入更多電視劇</button>
@@ -1299,7 +1311,10 @@
         const grid = document.getElementById('v2SeriesGrid');
         const countEl = document.getElementById('v2SeriesCount');
         const loadMoreBtn = document.getElementById('v2SeriesLoadMore');
+        const noticeEl = document.getElementById('v2SeriesNotice');
         if (!grid) return;
+
+        const hasUnknownStatusInPlatform = !!(seriesState.platform && seriesState.seriesStatus && seriesState.items.some(it => it.provider === 'douban' && !it.series_status));
 
         let list = seriesState.items.filter(item => {
             if (item.media_type !== 'series') return false;
@@ -1307,13 +1322,30 @@
             if (!window.VantvData.matchesYear(item, seriesState.year)) return false;
             if (!window.VantvData.matchesGenre(item, seriesState.genre)) return false;
             if (seriesState.minRating && (!item.rating || item.rating < parseFloat(seriesState.minRating))) return false;
-            if (seriesState.seriesStatus && item.series_status !== seriesState.seriesStatus) return false;
+            if (seriesState.seriesStatus) {
+                if (item.series_status) {
+                    if (item.series_status !== seriesState.seriesStatus) return false;
+                } else if (!seriesState.platform) {
+                    return false;
+                }
+            }
             return true;
         });
 
-        // Keep Douban platform ranking order unless sorting explicitly by rating or release_date
-        if (!seriesState.platform || seriesState.sort === 'rating' || seriesState.sort === 'release_date') {
+        // Preserve Douban platform native sort order unless sorting explicitly by rating
+        if (!seriesState.platform || seriesState.sort === 'rating') {
             list = window.VantvData.sortMediaItems(list, seriesState.sort);
+        }
+
+        if (noticeEl) {
+            if (hasUnknownStatusInPlatform && list.length > 0) {
+                const platforms = window.VantvData.SERIES_PLATFORMS || [];
+                const pCfg = platforms.find(p => p.slug === seriesState.platform);
+                noticeEl.textContent = `提示：「${pCfg ? pCfg.label : seriesState.platform}」平台目錄未預先提供連載／已完結標記，已顯示全部符合條件的劇集，點開影片即可查看最新集數。`;
+                noticeEl.classList.remove('hidden');
+            } else {
+                noticeEl.classList.add('hidden');
+            }
         }
 
         if (countEl) countEl.textContent = `共 ${list.length} 部電視劇`;
@@ -1616,8 +1648,12 @@
         const root = document.getElementById('v2AppRoot');
         if (!root) return;
 
+        const currentYear = new Date().getFullYear();
         const rankTypes = window.VantvData.RANKING_TYPES || [];
         const activeType = rankTypes.find(r => r.slug === rankingState.mediaType) || rankTypes[0] || { label: '全部綜合' };
+        const yearDefaultLabel = rankingState.tab === 'weekly_hot'
+            ? `預設（${currentYear} 最新熱門）`
+            : (rankingState.tab === 'most_viewed' ? `預設（${currentYear - 1}-${currentYear} 近期熱播）` : '全部年份');
 
         if (!append) {
             rankingState.start = 0;
@@ -1645,6 +1681,14 @@
                                 <button type="button" class="v2-tab ${rankingState.tab === 'top_rated' ? 'active' : ''}" onclick="VantvApp.setRankingTab('top_rated')">評分最高</button>
                                 <button type="button" class="v2-tab ${rankingState.tab === 'most_viewed' ? 'active' : ''}" onclick="VantvApp.setRankingTab('most_viewed')">最多觀看</button>
                             </div>
+
+                            <span class="v2-filter-label ml-auto">年份</span>
+                            <select class="v2-select" onchange="VantvApp.setRankingYear(this.value)">
+                                <option value="" ${rankingState.year === '' ? 'selected' : ''}>${esc(yearDefaultLabel)}</option>
+                                ${(window.VantvData.YEAR_OPTIONS || []).filter(y => y.value).map(y => `
+                                    <option value="${y.value}" ${rankingState.year === y.value ? 'selected' : ''}>${esc(y.label)}</option>
+                                `).join('')}
+                            </select>
                         </div>
                     </div>
 
@@ -1660,9 +1704,10 @@
         const loadMoreBtn = document.getElementById('v2RankingLoadMore');
         if (loadMoreBtn) loadMoreBtn.textContent = '載入中...';
 
-        const fetched = await fetchRankingItems(rankingState.tab, rankingState.mediaType || 'all', rankingState.start);
+        const fetched = await fetchRankingItems(rankingState.tab, rankingState.mediaType || 'all', rankingState.start, rankingState.year || '');
         if (currentRoute.page !== 'ranking') return;
 
+        const beforeLen = rankingState.items.length;
         const seen = new Set(rankingState.items.map(x => x.title.toLowerCase()));
         for (const it of fetched) {
             const k = (it.title || '').toLowerCase();
@@ -1678,8 +1723,14 @@
         const countEl = document.getElementById('v2RankingCount');
         if (countEl) countEl.textContent = `Top ${rankingState.items.length}`;
         if (loadMoreBtn) {
-            loadMoreBtn.textContent = fetched.length >= 10 ? '載入更多排行' : '已無更多排行資料';
-            loadMoreBtn.disabled = fetched.length === 0;
+            const added = rankingState.items.length - beforeLen;
+            if (append && added === 0) {
+                loadMoreBtn.textContent = '已顯示全部榜單';
+                loadMoreBtn.disabled = true;
+            } else {
+                loadMoreBtn.textContent = fetched.length >= 10 ? '載入更多排行' : '已顯示全部榜單';
+                loadMoreBtn.disabled = fetched.length < 10;
+            }
         }
         if (grid) {
             grid.innerHTML = rankingState.items.length > 0
@@ -1688,21 +1739,30 @@
         }
     }
 
+    function syncRankingUrl() {
+        try {
+            const qObj = { type: rankingState.mediaType, tab: rankingState.tab };
+            if (rankingState.year) qObj.year = rankingState.year;
+            const target = buildPath('ranking', '', qObj);
+            window.history.replaceState({ page: 'ranking', param: '', queryObj: qObj }, '', isTauriWebView() ? `#${target}` : target);
+        } catch (_) { /* ignore */ }
+    }
+
     function setRankingType(mediaType) {
         rankingState.mediaType = mediaType || 'all';
-        try {
-            const target = buildPath('ranking', '', { type: rankingState.mediaType, tab: rankingState.tab });
-            window.history.replaceState({ page: 'ranking', param: '', queryObj: { type: rankingState.mediaType, tab: rankingState.tab } }, '', isTauriWebView() ? `#${target}` : target);
-        } catch (_) { /* ignore */ }
+        syncRankingUrl();
         loadRankingView(false);
     }
 
     function setRankingTab(tab) {
         rankingState.tab = tab;
-        try {
-            const target = buildPath('ranking', '', { type: rankingState.mediaType, tab: rankingState.tab });
-            window.history.replaceState({ page: 'ranking', param: '', queryObj: { type: rankingState.mediaType, tab: rankingState.tab } }, '', isTauriWebView() ? `#${target}` : target);
-        } catch (_) { /* ignore */ }
+        syncRankingUrl();
+        loadRankingView(false);
+    }
+
+    function setRankingYear(yearVal) {
+        rankingState.year = yearVal || '';
+        syncRankingUrl();
         loadRankingView(false);
     }
 
@@ -2872,6 +2932,7 @@
         updateCountryFilter,
         setRankingType,
         setRankingTab,
+        setRankingYear,
         loadMoreRanking,
         setMyListTab,
         renderMyListView,
@@ -2889,6 +2950,7 @@
         filterOfflineVideos,
         onSearchInput,
         executeSearch,
+        loadMoreSearch,
         updateSearchFilter,
         clearSearchFilters
     };

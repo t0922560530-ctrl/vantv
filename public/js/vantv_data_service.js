@@ -342,6 +342,16 @@
         };
     }
 
+    function parseExactSingleYear(val) {
+        const s = String(val || '').trim();
+        if (!s) return 0;
+        const rangeMatch = s.match(/^(\d{4})\s*,\s*(\d{4})$/);
+        if (rangeMatch) {
+            return rangeMatch[1] === rangeMatch[2] ? parseInt(rangeMatch[1], 10) : 0;
+        }
+        return /^\d{4}$/.test(s) ? parseInt(s, 10) : 0;
+    }
+
     function normalizeDoubanItem(raw, mediaTypeHint = 'movie', countryHint = '', genreHint = '', yearHint = 0, platformHint = '') {
         let cover = raw.cover || raw.cover_url || 'image/nomedia.png';
         if (cover && cover.includes('doubanio.com')) {
@@ -354,7 +364,7 @@
         if (!mediaType || mediaType === 'all') {
             mediaType = epInfo ? 'series' : 'movie';
         }
-        const releaseYear = parseYear(raw.release_date) || parseYear(raw.year) || parseYear(yearHint);
+        const releaseYear = parseYear(raw.release_date) || parseYear(raw.year) || parseExactSingleYear(yearHint);
         const releaseDateMs = parseReleaseTimestamp(raw.release_date, releaseYear);
         const typeLabelMap = {
             movie: '電影',
@@ -378,6 +388,7 @@
             media_type: mediaType,
             type_name: typeLabelMap[mediaType] || '影視',
             platform: platformHint || '',
+            year_range_hint: typeof yearHint === 'string' ? yearHint : '',
             country: countryHint || '',
             country_raw: countryHint || '',
             genres: genreHint ? [genreHint] : [],
@@ -687,15 +698,26 @@
         return subjects.map(s => normalizeDoubanItem(s, mediaTypeHint, countryHint, genreHint, year_range, platformHint));
     }
 
-    async function searchAllVodSources(query) {
+    function toSimp(str) {
+        const s = String(str || '');
+        if (typeof window !== 'undefined' && typeof window.vantvToSimplified === 'function') {
+            return window.vantvToSimplified(s);
+        }
+        return s;
+    }
+
+    async function searchAllVodSources(query, page = 1) {
         const trimmed = String(query || '').trim();
         if (!trimmed) return [];
         const sources = getActiveVodSources();
         if (sources.length === 0) return [];
 
+        const simpQuery = toSimp(trimmed);
+        const effectiveQuery = simpQuery || trimmed;
+
         const perSource = await Promise.all(sources.map(async (src) => {
             try {
-                const url = `${src.api}/api.php/provide/vod/?ac=videolist&wd=${encodeURIComponent(trimmed)}`;
+                const url = `${src.api}/api.php/provide/vod/?ac=videolist&pg=${page}&wd=${encodeURIComponent(effectiveQuery)}`;
                 const data = await httpGetJson(url, {}, 10);
                 const list = Array.isArray(data.list) ? data.list : [];
                 return list
@@ -730,7 +752,13 @@
     function matchesYear(item, yearVal) {
         if (!yearVal) return true;
         const y = item.release_year || parseYear(item.release_date);
-        if (!y) return false;
+        if (!y) {
+            if (item.year_range_hint) {
+                const yCfg = YEAR_OPTIONS.find(opt => opt.value === yearVal);
+                if (yCfg && yCfg.range && item.year_range_hint === yCfg.range) return true;
+            }
+            return false;
+        }
         if (yearVal === '2010s') return y >= 2010 && y <= 2019;
         if (yearVal === '2000s') return y >= 2000 && y <= 2009;
         if (yearVal === 'older') return y < 2000;
@@ -746,10 +774,10 @@
     }
 
     function matchesQueryAcrossFields(item, query) {
-        const q = String(query || '').trim().toLowerCase();
+        const q = toSimp(String(query || '').trim()).toLowerCase();
         if (!q) return true;
         const tokens = q.split(/\s+/).filter(Boolean);
-        const haystack = [
+        const haystack = toSimp([
             item.title,
             item.original_title,
             item.aliases,
@@ -762,7 +790,7 @@
             item.release_year ? String(item.release_year) : '',
             item.release_date,
             item.type_name
-        ].join(' ').toLowerCase();
+        ].join(' ')).toLowerCase();
         return tokens.every(t => haystack.includes(t));
     }
 
@@ -895,6 +923,7 @@
         matchesYear,
         matchesGenre,
         matchesQueryAcrossFields,
+        toSimplified: toSimp,
         sortMediaItems,
         formatShortDate,
         loadMyList,
