@@ -1,6 +1,7 @@
 // VANTV 2.0 Application Router & Views (Traditional Chinese, Netflix-grade UI, Real Data Only)
 (function () {
     const itemRegistry = new Map();
+    const sourceGroups = new Map(); // 片源項目 id -> 同片的所有片源
     let currentRoute = { page: 'home', param: '', query: {} };
     let heroItems = [];
     let heroIndex = 0;
@@ -281,7 +282,7 @@
         return cards.join('');
     }
 
-    function renderMediaCard(item, { isShelf = false, showPublishDate = false, showSeriesStatus = false, rankIndex = 0 } = {}) {
+    function renderMediaCard(item, { isShelf = false, showPublishDate = false, showSeriesStatus = false, rankIndex = 0, sourceCount = 0 } = {}) {
         registerItem(item);
         const saved = window.VantvData.isInMyList(item);
         const safePoster = esc(item.poster_url || 'image/nomedia.png');
@@ -307,7 +308,7 @@
             : '';
 
         const subLeft = [yearStr, item.country || (item.genres && item.genres[0]) || typeStr].filter(Boolean).slice(0, 2).join(' · ');
-        const subRight = pubDateStr || item.platform || (item.source_name && item.provider === 'vod' ? item.source_name : '');
+        const subRight = (sourceCount > 1 ? `${sourceCount} 個片源` : '') || pubDateStr || item.platform || (item.source_name && item.provider === 'vod' ? item.source_name : '');
 
         const cardHtml = `
             <article class="v2-card" onclick="VantvApp.openItem('${safeId}')">
@@ -351,8 +352,8 @@
 
         if (item.provider === 'vod' && item.vod_id && item.source_code && typeof showDetails === 'function') {
             window._vantvCurrentDetailItem = item;
-            showDetails(item.vod_id, item.title, item.source_code).then(() => {
-                enhanceDetailsModalWithV2Meta(item);
+            showDetails(item.vod_id, item.title, item.source_code).then(ok => {
+                if (ok) enhanceDetailsModalWithV2Meta(item);
             }).catch(() => {});
         } else {
             // Douban / catalog card -> jump straight to VANTV Search for this title so user gets all playable sources
@@ -403,6 +404,16 @@
             </div>
         `;
         modalContent.insertBefore(banner, modalContent.firstChild);
+
+        const sources = sourceGroups.get(item.id) || [];
+        if (sources.length > 1) {
+            const row = document.createElement('div');
+            row.className = 'flex flex-wrap items-center gap-1.5 mb-3 w-full';
+            row.innerHTML = '<span class="text-xs text-slate-400">切換片源：</span>' + sources.map(s => `
+                <button type="button" onclick="VantvApp.openItem('${esc(s.id)}')"
+                        class="px-2.5 py-1 text-xs rounded-lg border ${s.id === item.id ? 'bg-blue-600 border-blue-400 text-white' : 'bg-[#0d1526] border-slate-700 text-slate-300'}">${esc(s.source_name)}</button>`).join('');
+            banner.after(row);
+        }
     }
 
     function toggleSave(itemId, btnEl, isTextBtn = false) {
@@ -1069,8 +1080,8 @@
             if (!window.VantvData.matchesYear(item, moviesState.year)) return false;
             if (!window.VantvData.matchesGenre(item, moviesState.genre)) return false;
             if (moviesState.minRating && (!item.rating || item.rating < parseFloat(moviesState.minRating))) return false;
-            if (moviesState.actor && !(item.actors || []).join(' ').toLowerCase().includes(moviesState.actor.trim().toLowerCase())) return false;
-            if (moviesState.director && !(item.directors || []).join(' ').toLowerCase().includes(moviesState.director.trim().toLowerCase())) return false;
+            if (moviesState.actor && !foldText((item.actors || []).join(' ')).includes(foldText(moviesState.actor.trim()))) return false;
+            if (moviesState.director && !foldText((item.directors || []).join(' ')).includes(foldText(moviesState.director.trim()))) return false;
             return true;
         });
 
@@ -1945,11 +1956,11 @@
                 : '尚無已儲存的離線影片';
         }
 
-        const kw = offlineSearchKeyword.trim().toLowerCase();
+        const kw = foldText(offlineSearchKeyword.trim());
         const filtered = kw
             ? cachedOfflineVideos.filter(it =>
-                (it.displayTitle || '').toLowerCase().includes(kw) ||
-                (it.name || '').toLowerCase().includes(kw)
+                foldText(it.displayTitle).includes(kw) ||
+                foldText(it.name).includes(kw)
             )
             : cachedOfflineVideos;
 
@@ -2498,6 +2509,11 @@
     }
 
     function scoreSearchRelevance(item, q) {
+        // 原關鍵字與譯名取最高分
+        return Math.max(0, ...window.VantvData.expandQuery(q).map(term => scoreOneTerm(item, term)));
+    }
+
+    function scoreOneTerm(item, q) {
         const toSimp = (window.VantvData && window.VantvData.toSimplified) ? window.VantvData.toSimplified : (s => String(s || ''));
         const qSimp = toSimp(String(q || '').trim()).toLowerCase();
         if (!qSimp) return 1;
@@ -2552,13 +2568,20 @@
             let doubanResults = [];
 
             if (q) {
-                const jobs = [window.VantvData.searchAllVodSources(q, searchState.page, exhausted)];
+                // 哪一站先回應就先顯示
+                const onPartial = append ? null : (items, done, total) => {
+                    if (seq !== searchState.seq) return;
+                    mergeSearchItems(items);
+                    renderSearchResults(false, { done, total });
+                };
+                const terms = window.VantvData.expandQuery(q);
+                const jobs = [window.VantvData.searchAllVodSources(q, searchState.page, exhausted, onPartial)];
                 if (!append) {
                     jobs.push(window.VantvData.fetchVodMultiPage({ mediaType: 'all', pages: [1, 2], maxSources: 2 }));
                 }
                 const [directMatches, recentCatalog = []] = await Promise.all(jobs);
                 if (seq !== searchState.seq) return; // 已有更新的搜尋
-                const catalogFieldMatches = recentCatalog.filter(it => window.VantvData.matchesQueryAcrossFields(it, q));
+                const catalogFieldMatches = recentCatalog.filter(it => terms.some(t => window.VantvData.matchesQueryAcrossFields(it, t)));
                 vodResults = [...directMatches, ...catalogFieldMatches];
                 searchState.page += 1;
             } else {
@@ -2601,7 +2624,7 @@
             }
             searchState.rawItems = Array.from(dedup.values());
             const reachedEnd = q
-                ? getKeywordSourcesDone(exhausted)
+                ? window.VantvData.isKeywordSearchDone(q, exhausted)
                 : append && searchState.rawItems.length === beforeCount;
             renderSearchResults(reachedEnd);
         } catch (err) {
@@ -2617,8 +2640,18 @@
         }
     }
 
-    function getKeywordSourcesDone(exhausted) {
-        return window.VantvData.getKeywordSourceCodes().every(code => exhausted.has(code));
+    // 比對前統一轉簡體小寫
+    function foldText(s) {
+        return window.VantvData.toSimplified(String(s || '')).toLowerCase();
+    }
+
+    function mergeSearchItems(items) {
+        const dedup = new Map();
+        for (const it of [...searchState.rawItems, ...items]) {
+            const key = `${it.provider}:${it.id}`;
+            if (!dedup.has(key)) dedup.set(key, it);
+        }
+        searchState.rawItems = Array.from(dedup.values());
     }
 
     function loadMoreSearch() {
@@ -2626,7 +2659,7 @@
         executeSearch(true);
     }
 
-    function renderSearchResults(reachedEnd = false) {
+    function renderSearchResults(reachedEnd = false, progress = null) {
         const grid = document.getElementById('v2SearchResults');
         const countEl = document.getElementById('v2SearchCount');
         const loadMoreBtn = document.getElementById('v2SearchLoadMore');
@@ -2660,8 +2693,14 @@
             list = window.VantvData.sortMediaItems(list, searchState.sort);
         }
 
-        if (countEl) countEl.textContent = `找到 ${list.length} 筆結果`;
-        if (loadMoreBtn) {
+        const groups = window.VantvSearchExtras.groupItems(list);
+        const status = progress && progress.done < progress.total ? `（已回應 ${progress.done}/${progress.total} 站）` : '';
+        if (progress && groups.length === 0) { // 還在等其他站，先保留載入畫面
+            if (countEl) countEl.textContent = `搜尋中...${status}`;
+            return;
+        }
+        if (countEl) countEl.textContent = `找到 ${groups.length} 部${status}`;
+        if (loadMoreBtn && !progress) {
             if (list.length === 0 && reachedEnd) {
                 loadMoreBtn.classList.add('hidden');
             } else {
@@ -2682,9 +2721,14 @@
             return;
         }
 
-        grid.innerHTML = list.map(i => renderMediaCard(i, {
+        groups.forEach(g => g.sources.forEach(it => {
+            registerItem(it);
+            sourceGroups.set(it.id, g.sources);
+        }));
+        grid.innerHTML = groups.map(({ primary, sources }) => renderMediaCard(primary, {
             showPublishDate: searchState.sort === 'published_at',
-            showSeriesStatus: i.media_type === 'series'
+            showSeriesStatus: primary.media_type === 'series',
+            sourceCount: sources.length
         })).join('');
     }
 
@@ -2847,9 +2891,9 @@
         const footer = document.getElementById('v2ShortDramaFooter');
         if (!grid) return;
 
-        const kw = shortDramaState.keyword.trim().toLowerCase();
+        const kw = foldText(shortDramaState.keyword.trim());
         const visible = kw
-            ? shortDramaState.items.filter(it => (it.title || '').toLowerCase().includes(kw))
+            ? shortDramaState.items.filter(it => foldText(it.title).includes(kw))
             : shortDramaState.items;
 
         if (visible.length === 0) {

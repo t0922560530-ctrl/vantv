@@ -722,42 +722,49 @@
             .map(src => src.code);
     }
 
-    // exhausted: 本次搜尋中不必再翻頁的片源代號
-    async function searchAllVodSources(query, page = 1, exhausted = new Set()) {
-        const trimmed = String(query || '').trim();
-        if (!trimmed) return [];
-        const sources = getActiveVodSources().filter(src => {
-            const cfg = typeof API_SITES !== 'undefined' ? API_SITES[src.code] : null;
-            if (cfg && cfg.keywordSearch === false) return false;
-            return !exhausted.has(src.code);
-        });
-        if (sources.length === 0) return [];
+    function expandQuery(query) {
+        return window.VantvSearchExtras ? window.VantvSearchExtras.expandQuery(query) : [toSimp(String(query || '').trim())];
+    }
 
-        const simpQuery = toSimp(trimmed);
-        const effectiveQuery = simpQuery || trimmed;
+    // exhausted 記錄「片源|關鍵字」：本次搜尋中不必再翻頁的組合
+    function isKeywordSearchDone(query, exhausted) {
+        const terms = expandQuery(query);
+        return getKeywordSourceCodes().every(code => terms.every(t => exhausted.has(`${code}|${t}`)));
+    }
+
+    async function searchAllVodSources(query, page = 1, exhausted = new Set(), onPartial = null) {
+        const terms = expandQuery(query);
+        if (!terms.length || !terms[0]) return [];
+        const codes = getKeywordSourceCodes();
+        const sources = getActiveVodSources().filter(src => codes.includes(src.code));
+        let done = 0;
 
         const perSource = await Promise.all(sources.map(async (src) => {
-            try {
-                const url = `${src.api}/api.php/provide/vod/?ac=videolist&pg=${page}&wd=${encodeURIComponent(effectiveQuery)}`;
-                const data = await httpGetJson(url, {}, 10);
-                const list = Array.isArray(data.list) ? data.list : [];
-                // 整頁沒有任何符合（忽略 wd= 或模糊湊數）就停止向該站翻頁
-                const matched = list
-                    .map(raw => normalizeVodItem(raw, src))
-                    .filter(item => matchesKeyword(item, trimmed));
-                if (matched.length === 0 || page >= Number(data.pagecount || 1)) exhausted.add(src.code);
-                return matched.filter(item => !isAdultItem(item));
-            } catch (e) {
-                console.warn(`[VantvData] search failed for ${src.code}:`, e.message);
-                return [];
-            }
+            const lists = await Promise.all(terms.map(async (term) => {
+                const key = `${src.code}|${term}`;
+                if (exhausted.has(key)) return [];
+                try {
+                    const url = `${src.api}/api.php/provide/vod/?ac=videolist&pg=${page}&wd=${encodeURIComponent(term)}`;
+                    const data = await httpGetJson(url, {}, 10);
+                    const list = Array.isArray(data.list) ? data.list : [];
+                    // 整頁沒有任何符合（忽略 wd= 或模糊湊數）就停止向該站翻頁
+                    const matched = list
+                        .map(raw => normalizeVodItem(raw, src))
+                        .filter(item => matchesKeyword(item, term));
+                    if (matched.length === 0 || page >= Number(data.pagecount || 1)) exhausted.add(key);
+                    return matched.filter(item => !isAdultItem(item));
+                } catch (e) {
+                    console.warn(`[VantvData] search failed for ${src.code}:`, e.message);
+                    return [];
+                }
+            }));
+            const items = lists.flat();
+            done += 1;
+            if (onPartial) onPartial(items, done, sources.length);
+            return items;
         }));
 
-        const all = [];
-        for (const list of perSource) {
-            all.push(...list);
-        }
-        return all;
+        return perSource.flat();
     }
 
     function matchesCountry(item, countrySlug) {
@@ -943,7 +950,8 @@
         fetchDoubanFeed,
         searchAllVodSources,
         isExtraItem,
-        getKeywordSourceCodes,
+        expandQuery,
+        isKeywordSearchDone,
         detectAnimeSubType,
         matchesCountry,
         matchesYear,

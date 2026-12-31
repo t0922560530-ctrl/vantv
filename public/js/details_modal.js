@@ -173,6 +173,7 @@ async function showDetails(id, vod_name, sourceCode) {
         }
         
         if (modal) modal.classList.remove('hidden');
+        return true;
     } catch (error) {
         console.error('獲取詳情錯誤:', error);
         let errorMsg = '取得影片詳情失敗，請稍後再試';
