@@ -16,7 +16,7 @@ const SITE_CONFIG = {
     url: 'https://github.com/t0922560530-ctrl/vantv',
     description: '高質感沉浸式影視串流平台',
     logo: './image/retrotv_5520.png',
-    version: '2.0.5'
+    version: '2.0.11'
 };
 
 // API 站點配置（均已實測 list / videolist / 搜尋 / 詳情 / m3u8 皆正常）
