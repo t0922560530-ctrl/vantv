@@ -150,7 +150,7 @@
         const sources = [];
         const activeIds = (typeof selectedAPIs !== 'undefined' && Array.isArray(selectedAPIs) && selectedAPIs.length > 0)
             ? selectedAPIs
-            : ['ruyi', 'bfzy', 'tyyszy', 'dyttzy', 'xiaomaomi'];
+            : ['ruyi', 'bfzy', 'dyttzy'];
 
         // Put ruyi / bfzy first because they expose full MacCMS metadata (vod_time_add, vod_pubdate, vod_isend, vod_actor, vod_director)
         const priority = ['ruyi', 'bfzy', 'tyyszy', 'xiaomaomi', 'dyttzy'];
@@ -706,10 +706,33 @@
         return s;
     }
 
-    async function searchAllVodSources(query, page = 1) {
+    // 解說／預告：只認括號標記與分類名稱，避免誤殺片名本身含這些字的正片
+    function isExtraItem(item) {
+        const title = toSimp(item.title || '');
+        return /[\[【(（]\s*(电影解说|影视解说|解说|预告片|预告)\s*[\]】)）]/.test(title)
+            || /解说|预告/.test(toSimp(item.type_name || ''));
+    }
+
+    function matchesKeyword(item, query) {
+        const compact = s => toSimp(s || '').toLowerCase().replace(/\s+/g, '');
+        return compact(item.title).includes(compact(query)) || matchesQueryAcrossFields(item, query);
+    }
+
+    function getKeywordSourceCodes() {
+        return getActiveVodSources()
+            .filter(src => !(typeof API_SITES !== 'undefined' && API_SITES[src.code] && API_SITES[src.code].keywordSearch === false))
+            .map(src => src.code);
+    }
+
+    // exhausted: 本次搜尋中不必再翻頁的片源代號
+    async function searchAllVodSources(query, page = 1, exhausted = new Set()) {
         const trimmed = String(query || '').trim();
         if (!trimmed) return [];
-        const sources = getActiveVodSources();
+        const sources = getActiveVodSources().filter(src => {
+            const cfg = typeof API_SITES !== 'undefined' ? API_SITES[src.code] : null;
+            if (cfg && cfg.keywordSearch === false) return false;
+            return !exhausted.has(src.code);
+        });
         if (sources.length === 0) return [];
 
         const simpQuery = toSimp(trimmed);
@@ -720,9 +743,12 @@
                 const url = `${src.api}/api.php/provide/vod/?ac=videolist&pg=${page}&wd=${encodeURIComponent(effectiveQuery)}`;
                 const data = await httpGetJson(url, {}, 10);
                 const list = Array.isArray(data.list) ? data.list : [];
-                return list
+                // 整頁沒有任何符合（忽略 wd= 或模糊湊數）就停止向該站翻頁
+                const matched = list
                     .map(raw => normalizeVodItem(raw, src))
-                    .filter(item => !isAdultItem(item));
+                    .filter(item => matchesKeyword(item, trimmed));
+                if (matched.length === 0 || page >= Number(data.pagecount || 1)) exhausted.add(src.code);
+                return matched.filter(item => !isAdultItem(item));
             } catch (e) {
                 console.warn(`[VantvData] search failed for ${src.code}:`, e.message);
                 return [];
@@ -918,6 +944,8 @@
         fetchShortDramaFeed,
         fetchDoubanFeed,
         searchAllVodSources,
+        isExtraItem,
+        getKeywordSourceCodes,
         detectAnimeSubType,
         matchesCountry,
         matchesYear,

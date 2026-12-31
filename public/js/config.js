@@ -46,6 +46,7 @@ const API_SITES = {
     wujin: {
         api: 'https://api.wujinapi.com',
         name: '無盡資源',
+        keywordSearch: false, // 會忽略 ?wd=，只用於分類瀏覽
     },
     hhzy: {
         api: 'https://hhzyapi.com',
@@ -75,6 +76,7 @@ const API_SITES = {
     zuid: {
         api: 'https://api.zuidapi.com',
         name: '最大資源',
+        keywordSearch: false, // 會忽略 ?wd=，只用於分類瀏覽
     },
     ikun: {
         api: 'https://ikunzyapi.com',

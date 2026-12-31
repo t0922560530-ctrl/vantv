@@ -28,6 +28,17 @@ let selectedAPIs = (function initSelectedAPIs() {
         }
     } catch (_) { /* ignore */ }
 
+    // 一次性修復：舊版首次啟動只啟用 3 個站。僅處理仍停在該舊預設的使用者
+    try {
+        if (localStorage.getItem('vantv_sources_fix_defaults') !== '1') {
+            if (list.length === 3 && ['bfzy', 'dyttzy', 'ruyi'].every(id => list.includes(id))) {
+                list = [...DEFAULT_SELECTED_APIS];
+                localStorage.setItem('selectedAPIs', JSON.stringify(list));
+            }
+            localStorage.setItem('vantv_sources_fix_defaults', '1');
+        }
+    } catch (_) { /* ignore */ }
+
     if (list.length === 0) {
         list = [...DEFAULT_SELECTED_APIS];
         try { localStorage.setItem('selectedAPIs', JSON.stringify(list)); } catch (_) {}

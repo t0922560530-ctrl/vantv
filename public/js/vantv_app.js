@@ -2406,8 +2406,10 @@
                            style="height:46px;font-size:15px;"
                            placeholder="搜尋中文片名、原文片名、別名、演員、導演、國家、類型或年份..."
                            value="${esc(searchState.q)}"
-                           oninput="VantvApp.onSearchInput(this.value)"
-                           onkeydown="if(event.key==='Enter'){VantvApp.executeSearch();}">
+                           oninput="if(!event.isComposing){VantvApp.onSearchInput(this.value);}"
+                           oncompositionstart="VantvApp.cancelSearchDebounce()"
+                           oncompositionend="VantvApp.onSearchInput(this.value)"
+                           onkeydown="if(event.key==='Enter'&&!event.isComposing&&event.keyCode!==229){VantvApp.executeSearch();}">
                     <button type="button" class="v2-btn-primary" onclick="VantvApp.executeSearch()">搜尋</button>
                 </div>
 
@@ -2459,6 +2461,8 @@
                             <option value="view_count" ${searchState.sort === 'view_count' ? 'selected' : ''}>觀看次數最多</option>
                         </select>
 
+                        <label class="v2-filter-label"><input type="checkbox" ${searchState.showExtras ? 'checked' : ''} onchange="VantvApp.updateSearchFilter('showExtras', this.checked)"> 顯示解說與預告</label>
+
                         <button type="button" class="v2-tab" onclick="VantvApp.clearSearchFilters()">清除篩選</button>
                     </div>
                 </div>
@@ -2488,6 +2492,11 @@
         } catch (_) { /* ignore */ }
     }
 
+    function cancelSearchDebounce() {
+        if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = null;
+    }
+
     function onSearchInput(val) {
         searchState.q = val;
         if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
@@ -2512,6 +2521,7 @@
     }
 
     async function executeSearch(append = false) {
+        cancelSearchDebounce();
         const inputEl = document.getElementById('v2SearchInput');
         if (inputEl) searchState.q = inputEl.value.trim();
 
@@ -2522,6 +2532,8 @@
         if (!grid) return;
 
         if (!append) {
+            searchState.seq = (searchState.seq || 0) + 1;
+            searchState.exhausted = new Set();
             searchState.page = 1;
             searchState.start = 0;
             searchState.rawItems = [];
@@ -2535,11 +2547,11 @@
 
         searchState.loading = true;
         searchState.error = '';
+        const seq = searchState.seq;
+        const exhausted = searchState.exhausted;
 
         try {
             const q = searchState.q.trim();
-            const isYearOnly = /^(19\d{2}|20\d{2})$/.test(q);
-
             if (!append && q && typeof saveSearchHistory === 'function') {
                 saveSearchHistory(q);
             }
@@ -2547,17 +2559,18 @@
             let vodResults = [];
             let doubanResults = [];
 
-            if (q && !isYearOnly) {
-                const jobs = [window.VantvData.searchAllVodSources(q, searchState.page)];
+            if (q) {
+                const jobs = [window.VantvData.searchAllVodSources(q, searchState.page, exhausted)];
                 if (!append) {
                     jobs.push(window.VantvData.fetchVodMultiPage({ mediaType: 'all', pages: [1, 2], maxSources: 2 }));
                 }
                 const [directMatches, recentCatalog = []] = await Promise.all(jobs);
+                if (seq !== searchState.seq) return; // 已有更新的搜尋
                 const catalogFieldMatches = recentCatalog.filter(it => window.VantvData.matchesQueryAcrossFields(it, q));
                 vodResults = [...directMatches, ...catalogFieldMatches];
                 searchState.page += 1;
             } else {
-                const effectiveYear = isYearOnly ? q : searchState.year;
+                const effectiveYear = searchState.year;
                 const yCfg = window.VantvData.YEAR_OPTIONS.find(y => y.value === effectiveYear);
                 const cCfg = window.VantvData.COUNTRIES.find(c => c.slug === searchState.country);
                 const gCfg = window.VantvData.GENRE_LIST.find(g => g.label === searchState.genre);
@@ -2571,7 +2584,7 @@
                         ? window.VantvData.fetchDoubanFeed({
                             tags: dTagMap[searchState.type] || '',
                             countries: cCfg ? cCfg.doubanCountry : '',
-                            year_range: isYearOnly ? `${q},${q}` : (yCfg && yCfg.range ? yCfg.range : ''),
+                            year_range: yCfg && yCfg.range ? yCfg.range : '',
                             genres: gCfg ? gCfg.match[0] : '',
                             sort: dSort,
                             start: searchState.start,
@@ -2581,9 +2594,8 @@
                         })
                         : Promise.resolve([])
                 ]);
-                vodResults = isYearOnly
-                    ? recentVod.filter(it => String(it.release_year) === q)
-                    : recentVod;
+                if (seq !== searchState.seq) return;
+                vodResults = recentVod;
                 doubanResults = dFeed;
                 searchState.page = append ? searchState.page + 1 : 3;
                 searchState.start += 20;
@@ -2596,9 +2608,12 @@
                 if (!dedup.has(key)) dedup.set(key, it);
             }
             searchState.rawItems = Array.from(dedup.values());
-            const reachedEnd = append && searchState.rawItems.length === beforeCount;
+            const reachedEnd = q
+                ? getKeywordSourcesDone(exhausted)
+                : append && searchState.rawItems.length === beforeCount;
             renderSearchResults(reachedEnd);
         } catch (err) {
+            if (seq !== searchState.seq) return;
             console.error('[VantvSearch] Error:', err);
             searchState.error = '搜尋過程發生錯誤，請檢查網路或稍後重試。';
             if (!append) {
@@ -2606,8 +2621,12 @@
                 if (countEl) countEl.textContent = '搜尋失敗';
             }
         } finally {
-            searchState.loading = false;
+            if (seq === searchState.seq) searchState.loading = false;
         }
+    }
+
+    function getKeywordSourcesDone(exhausted) {
+        return window.VantvData.getKeywordSourceCodes().every(code => exhausted.has(code));
     }
 
     function loadMoreSearch() {
@@ -2622,10 +2641,10 @@
         if (!grid) return;
 
         const q = searchState.q.trim();
-        const isYearOnly = /^(19\d{2}|20\d{2})$/.test(q);
-        const effectiveYear = isYearOnly ? q : searchState.year;
+        const effectiveYear = searchState.year;
 
         let list = searchState.rawItems.filter(item => {
+            if (!searchState.showExtras && window.VantvData.isExtraItem(item)) return false;
             if (searchState.type && item.media_type !== searchState.type) return false;
             if (searchState.country && !window.VantvData.matchesCountry(item, searchState.country)) return false;
             if (effectiveYear && !window.VantvData.matchesYear(item, effectiveYear)) return false;
@@ -2634,13 +2653,16 @@
             return true;
         });
 
-        if (q && !isYearOnly) {
+        if (q) {
             const scored = list.map(it => ({ item: it, score: scoreSearchRelevance(it, q) }));
             const relevant = scored.filter(s => s.score > 0);
-            const activeSet = relevant.length > 0 ? relevant : scored;
+            const activeSet = relevant;
             const sortedByUser = window.VantvData.sortMediaItems(activeSet.map(s => s.item), searchState.sort);
             const scoreMap = new Map(activeSet.map(s => [s.item, s.score]));
             sortedByUser.sort((a, b) => (scoreMap.get(b) || 0) - (scoreMap.get(a) || 0));
+            // 搶先版保留，但排到最後
+            const isEarly = it => /抢先|搶先/.test(`${it.title} ${it.latest_episode_label}`) ? 1 : 0;
+            sortedByUser.sort((a, b) => isEarly(a) - isEarly(b));
             list = sortedByUser;
         } else {
             list = window.VantvData.sortMediaItems(list, searchState.sort);
@@ -2648,7 +2670,7 @@
 
         if (countEl) countEl.textContent = `找到 ${list.length} 筆結果`;
         if (loadMoreBtn) {
-            if (list.length === 0) {
+            if (list.length === 0 && reachedEnd) {
                 loadMoreBtn.classList.add('hidden');
             } else {
                 loadMoreBtn.classList.remove('hidden');
@@ -3015,6 +3037,7 @@
         removeOfflineVideo,
         filterOfflineVideos,
         onSearchInput,
+        cancelSearchDebounce,
         executeSearch,
         loadMoreSearch,
         updateSearchFilter,
