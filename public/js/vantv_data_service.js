@@ -54,6 +54,26 @@
         { label: '更早', value: 'older', range: '1900,1999' }
     ];
 
+    const SERIES_PLATFORMS = [
+        { slug: '', label: '全部平台', shortLabel: '全部', doubanTag: '' },
+        { slug: 'netflix', label: '網飛 Netflix', shortLabel: 'Netflix', doubanTag: 'Netflix' },
+        { slug: 'iqiyi', label: '愛奇藝', shortLabel: '愛奇藝', doubanTag: '爱奇艺' },
+        { slug: 'tencent', label: '騰訊視頻', shortLabel: '騰訊視頻', doubanTag: '腾讯视频' },
+        { slug: 'youku', label: '優酷', shortLabel: '優酷', doubanTag: '优酷' },
+        { slug: 'mango', label: '芒果TV', shortLabel: '芒果TV', doubanTag: '芒果TV' },
+        { slug: 'disney', label: 'Disney+', shortLabel: 'Disney+', doubanTag: 'Disney+' },
+        { slug: 'bilibili', label: 'B站', shortLabel: 'B站', doubanTag: 'bilibili' }
+    ];
+
+    const RANKING_TYPES = [
+        { slug: 'all', label: '全部綜合', shortLabel: '全部', doubanTag: '' },
+        { slug: 'movie', label: '電影榜', shortLabel: '電影', doubanTag: '电影' },
+        { slug: 'series', label: '電視劇榜', shortLabel: '電視劇', doubanTag: '电视剧' },
+        { slug: 'anime', label: '動漫榜', shortLabel: '動漫', doubanTag: '动画' },
+        { slug: 'documentary', label: '紀錄片榜', shortLabel: '紀錄片', doubanTag: '纪录片' },
+        { slug: 'variety', label: '綜藝榜', shortLabel: '綜藝', doubanTag: '综艺' }
+    ];
+
     const BANNED_ADULT_KEYWORDS = [
         '伦理片', '倫理片', '福利', '里番动漫', '门事件', '萝莉少女', '制服诱惑',
         '国产传媒', 'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码',
@@ -322,7 +342,7 @@
         };
     }
 
-    function normalizeDoubanItem(raw, mediaTypeHint = 'movie', countryHint = '', genreHint = '', yearHint = 0) {
+    function normalizeDoubanItem(raw, mediaTypeHint = 'movie', countryHint = '', genreHint = '', yearHint = 0, platformHint = '') {
         let cover = raw.cover || raw.cover_url || 'image/nomedia.png';
         if (cover && cover.includes('doubanio.com')) {
             cover = cover.replace(/@.*?$/, '');
@@ -331,11 +351,18 @@
         const rating = (Number.isFinite(rateNum) && rateNum > 0) ? Number(rateNum.toFixed(1)) : null;
         const epInfo = String(raw.episodes_info || '').trim();
         let mediaType = mediaTypeHint;
-        if (!mediaType) {
+        if (!mediaType || mediaType === 'all') {
             mediaType = epInfo ? 'series' : 'movie';
         }
         const releaseYear = parseYear(raw.release_date) || parseYear(raw.year) || parseYear(yearHint);
         const releaseDateMs = parseReleaseTimestamp(raw.release_date, releaseYear);
+        const typeLabelMap = {
+            movie: '電影',
+            series: '電視劇',
+            anime: '動漫',
+            documentary: '紀錄片',
+            variety: '綜藝'
+        };
 
         return {
             id: `douban:${raw.id || raw.title}`,
@@ -349,7 +376,8 @@
             poster_url: cover,
             backdrop_url: cover,
             media_type: mediaType,
-            type_name: mediaType === 'series' ? '電視劇' : (mediaType === 'anime' ? '動漫' : (mediaType === 'documentary' ? '紀錄片' : '電影')),
+            type_name: typeLabelMap[mediaType] || '影視',
+            platform: platformHint || '',
             country: countryHint || '',
             country_raw: countryHint || '',
             genres: genreHint ? [genreHint] : [],
@@ -369,7 +397,7 @@
             actors: Array.isArray(raw.casts) ? raw.casts : [],
             directors: Array.isArray(raw.directors) ? raw.directors : [],
             source_code: 'douban',
-            source_name: '豆瓣',
+            source_name: platformHint || '豆瓣',
             api_url: '',
             provider: 'douban'
         };
@@ -643,7 +671,7 @@
         return Array.from(dedup.values());
     }
 
-    async function fetchDoubanFeed({ tags = '', genres = '', countries = '', year_range = '', sort = 'T', start = 0, mediaTypeHint = 'movie', countryHint = '', genreHint = '' } = {}) {
+    async function fetchDoubanFeed({ tags = '', genres = '', countries = '', year_range = '', sort = 'T', start = 0, mediaTypeHint = 'movie', countryHint = '', genreHint = '', platformHint = '' } = {}) {
         if (localStorage.getItem('doubanEnabled') === 'false') return [];
         if (typeof fetchNewDoubanSearch !== 'function') return [];
         const data = await fetchNewDoubanSearch({
@@ -656,7 +684,7 @@
             start: String(start || 0)
         });
         const subjects = (data && Array.isArray(data.subjects)) ? data.subjects : [];
-        return subjects.map(s => normalizeDoubanItem(s, mediaTypeHint, countryHint, genreHint, year_range));
+        return subjects.map(s => normalizeDoubanItem(s, mediaTypeHint, countryHint, genreHint, year_range, platformHint));
     }
 
     async function searchAllVodSources(query) {
@@ -851,6 +879,8 @@
         COUNTRIES,
         GENRE_LIST,
         YEAR_OPTIONS,
+        SERIES_PLATFORMS,
+        RANKING_TYPES,
         MY_LIST_STORAGE_KEY,
         clearAllCaches,
         httpGetJson,
