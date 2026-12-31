@@ -2464,6 +2464,9 @@
                 </div>
 
                 <div id="v2SearchResults" class="v2-poster-grid"></div>
+                <div class="mt-6 text-center">
+                    <button id="v2SearchLoadMore" type="button" class="v2-btn-secondary hidden" onclick="VantvApp.loadMoreSearch()">載入更多搜尋結果</button>
+                </div>
             </div>
         `;
     }
@@ -2489,29 +2492,55 @@
         searchState.q = val;
         if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
         searchDebounceTimer = setTimeout(() => {
-            executeSearch();
+            executeSearch(false);
         }, 420);
     }
 
-    async function executeSearch() {
+    function scoreSearchRelevance(item, q) {
+        const toSimp = (window.VantvData && window.VantvData.toSimplified) ? window.VantvData.toSimplified : (s => String(s || ''));
+        const qSimp = toSimp(String(q || '').trim()).toLowerCase();
+        if (!qSimp) return 1;
+        const titleSimp = toSimp(item.title || '').toLowerCase();
+        const qCompact = qSimp.replace(/\s+/g, '');
+        const titleCompact = titleSimp.replace(/\s+/g, '');
+
+        if (titleSimp === qSimp || titleCompact === qCompact) return 4;
+        if (titleSimp.startsWith(qSimp) || titleCompact.startsWith(qCompact)) return 3;
+        if (titleSimp.includes(qSimp) || titleCompact.includes(qCompact)) return 2;
+        if (window.VantvData.matchesQueryAcrossFields(item, q)) return 1;
+        return 0;
+    }
+
+    async function executeSearch(append = false) {
         const inputEl = document.getElementById('v2SearchInput');
         if (inputEl) searchState.q = inputEl.value.trim();
 
         syncSearchUrl();
         const grid = document.getElementById('v2SearchResults');
         const countEl = document.getElementById('v2SearchCount');
+        const loadMoreBtn = document.getElementById('v2SearchLoadMore');
         if (!grid) return;
+
+        if (!append) {
+            searchState.page = 1;
+            searchState.start = 0;
+            searchState.rawItems = [];
+            grid.innerHTML = renderSkeletonCards(12);
+            if (countEl) countEl.textContent = '搜尋中...';
+            if (loadMoreBtn) loadMoreBtn.classList.add('hidden');
+        } else if (loadMoreBtn) {
+            loadMoreBtn.textContent = '載入中...';
+            loadMoreBtn.disabled = true;
+        }
 
         searchState.loading = true;
         searchState.error = '';
-        grid.innerHTML = renderSkeletonCards(12);
-        if (countEl) countEl.textContent = '搜尋中...';
 
         try {
             const q = searchState.q.trim();
             const isYearOnly = /^(19\d{2}|20\d{2})$/.test(q);
 
-            if (q && typeof saveSearchHistory === 'function') {
+            if (!append && q && typeof saveSearchHistory === 'function') {
                 saveSearchHistory(q);
             }
 
@@ -2519,15 +2548,15 @@
             let doubanResults = [];
 
             if (q && !isYearOnly) {
-                // Direct keyword search across all active VOD sources + fallback scan of recent catalog for actor/director/alias/country matches
-                const [directMatches, recentCatalog] = await Promise.all([
-                    window.VantvData.searchAllVodSources(q),
-                    window.VantvData.fetchVodMultiPage({ mediaType: 'all', pages: [1, 2], maxSources: 2 })
-                ]);
+                const jobs = [window.VantvData.searchAllVodSources(q, searchState.page)];
+                if (!append) {
+                    jobs.push(window.VantvData.fetchVodMultiPage({ mediaType: 'all', pages: [1, 2], maxSources: 2 }));
+                }
+                const [directMatches, recentCatalog = []] = await Promise.all(jobs);
                 const catalogFieldMatches = recentCatalog.filter(it => window.VantvData.matchesQueryAcrossFields(it, q));
                 vodResults = [...directMatches, ...catalogFieldMatches];
+                searchState.page += 1;
             } else {
-                // Year search or filter-only browse (no keyword)
                 const effectiveYear = isYearOnly ? q : searchState.year;
                 const yCfg = window.VantvData.YEAR_OPTIONS.find(y => y.value === effectiveYear);
                 const cCfg = window.VantvData.COUNTRIES.find(c => c.slug === searchState.country);
@@ -2535,8 +2564,9 @@
                 const dTagMap = { '': '', movie: '电影', series: '电视剧', anime: '动画', documentary: '纪录片' };
                 const dSort = searchState.sort === 'rating' ? 'S' : (searchState.sort === 'view_count' ? 'T' : 'R');
 
+                const pagesToFetch = append ? [searchState.page] : [1, 2];
                 const [recentVod, dFeed] = await Promise.all([
-                    window.VantvData.fetchVodMultiPage({ mediaType: searchState.type || 'all', pages: [1, 2, 3], maxSources: 2 }),
+                    window.VantvData.fetchVodMultiPage({ mediaType: searchState.type || 'all', pages: pagesToFetch, maxSources: 2 }),
                     (effectiveYear || searchState.country || searchState.genre || searchState.minRating || searchState.sort === 'rating')
                         ? window.VantvData.fetchDoubanFeed({
                             tags: dTagMap[searchState.type] || '',
@@ -2544,7 +2574,8 @@
                             year_range: isYearOnly ? `${q},${q}` : (yCfg && yCfg.range ? yCfg.range : ''),
                             genres: gCfg ? gCfg.match[0] : '',
                             sort: dSort,
-                            mediaTypeHint: searchState.type || 'movie',
+                            start: searchState.start,
+                            mediaTypeHint: searchState.type || 'all',
                             countryHint: cCfg ? cCfg.name : '',
                             genreHint: searchState.genre
                         })
@@ -2554,29 +2585,40 @@
                     ? recentVod.filter(it => String(it.release_year) === q)
                     : recentVod;
                 doubanResults = dFeed;
+                searchState.page = append ? searchState.page + 1 : 3;
+                searchState.start += 20;
             }
 
-            // Deduplicate preferring playable VOD entries
+            const beforeCount = searchState.rawItems.length;
             const dedup = new Map();
-            for (const it of [...vodResults, ...doubanResults]) {
+            for (const it of [...searchState.rawItems, ...vodResults, ...doubanResults]) {
                 const key = `${it.provider}:${it.id}`;
                 if (!dedup.has(key)) dedup.set(key, it);
             }
             searchState.rawItems = Array.from(dedup.values());
-            renderSearchResults();
+            const reachedEnd = append && searchState.rawItems.length === beforeCount;
+            renderSearchResults(reachedEnd);
         } catch (err) {
             console.error('[VantvSearch] Error:', err);
             searchState.error = '搜尋過程發生錯誤，請檢查網路或稍後重試。';
-            grid.innerHTML = `<div class="v2-empty-state col-span-full text-red-400">${esc(searchState.error)}</div>`;
-            if (countEl) countEl.textContent = '搜尋失敗';
+            if (!append) {
+                grid.innerHTML = `<div class="v2-empty-state col-span-full text-red-400">${esc(searchState.error)}</div>`;
+                if (countEl) countEl.textContent = '搜尋失敗';
+            }
         } finally {
             searchState.loading = false;
         }
     }
 
-    function renderSearchResults() {
+    function loadMoreSearch() {
+        if (searchState.loading) return;
+        executeSearch(true);
+    }
+
+    function renderSearchResults(reachedEnd = false) {
         const grid = document.getElementById('v2SearchResults');
         const countEl = document.getElementById('v2SearchCount');
+        const loadMoreBtn = document.getElementById('v2SearchLoadMore');
         if (!grid) return;
 
         const q = searchState.q.trim();
@@ -2592,8 +2634,28 @@
             return true;
         });
 
-        list = window.VantvData.sortMediaItems(list, searchState.sort);
+        if (q && !isYearOnly) {
+            const scored = list.map(it => ({ item: it, score: scoreSearchRelevance(it, q) }));
+            const relevant = scored.filter(s => s.score > 0);
+            const activeSet = relevant.length > 0 ? relevant : scored;
+            const sortedByUser = window.VantvData.sortMediaItems(activeSet.map(s => s.item), searchState.sort);
+            const scoreMap = new Map(activeSet.map(s => [s.item, s.score]));
+            sortedByUser.sort((a, b) => (scoreMap.get(b) || 0) - (scoreMap.get(a) || 0));
+            list = sortedByUser;
+        } else {
+            list = window.VantvData.sortMediaItems(list, searchState.sort);
+        }
+
         if (countEl) countEl.textContent = `找到 ${list.length} 筆結果`;
+        if (loadMoreBtn) {
+            if (list.length === 0) {
+                loadMoreBtn.classList.add('hidden');
+            } else {
+                loadMoreBtn.classList.remove('hidden');
+                loadMoreBtn.disabled = !!reachedEnd;
+                loadMoreBtn.textContent = reachedEnd ? '已顯示全部搜尋結果' : '載入更多搜尋結果';
+            }
+        }
 
         if (list.length === 0) {
             grid.innerHTML = `
@@ -2615,7 +2677,7 @@
     function updateSearchFilter(key, val) {
         searchState[key] = val;
         renderSearchShell();
-        executeSearch();
+        executeSearch(false);
     }
 
     function clearSearchFilters() {
@@ -2627,7 +2689,7 @@
         searchState.minRating = '';
         searchState.sort = 'published_at';
         renderSearchShell();
-        executeSearch();
+        executeSearch(false);
     }
 
     // =========================================================================
@@ -2661,6 +2723,7 @@
                 break;
             case 'series':
                 document.title = '電視劇 - VANTV';
+                seriesState.platform = typeof route.query.platform === 'string' ? route.query.platform : '';
                 loadSeriesView(false);
                 break;
             case 'shortdrama':
@@ -2681,7 +2744,10 @@
                 break;
             case 'ranking':
                 document.title = '排行榜 - VANTV';
-                loadRankingView();
+                if (route.query.type) rankingState.mediaType = route.query.type;
+                if (route.query.tab) rankingState.tab = route.query.tab;
+                rankingState.year = route.query.year || '';
+                loadRankingView(false);
                 break;
             case 'mylist':
                 document.title = '我的片單 - VANTV';
