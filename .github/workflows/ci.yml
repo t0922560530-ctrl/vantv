@@ -53,7 +53,7 @@ jobs:
 
       - name: Build Tauri application (unsigned)
         # Uses 'npx tauri build' which should pick up the devDependency
-        run: npx tauri build
+        run: npx tauri build ${{ matrix.platform == 'windows-latest' && '--bundles nsis,msi' || '' }}
 
       - name: Compress .app bundle for macOS
         if: matrix.platform == 'macos-latest' && success()
@@ -313,4 +313,5 @@ jobs:
           target_commitish: ${{ github.sha }}
           files: |
             artifacts/**/*.exe
+            artifacts/**/*.msi
             artifacts/**/*.apk
