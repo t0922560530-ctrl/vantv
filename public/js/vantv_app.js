@@ -50,7 +50,9 @@
         minRating: '',
         seriesStatus: '', // '' | 'ongoing' | 'completed'
         sort: 'latest_episode_at',
-        loading: false
+        loading: false,
+        errorType: '',
+        errorMsg: ''
     };
 
     const animeState = {
@@ -1236,6 +1238,8 @@
         }
         const seq = seriesState.seq;
         seriesState.loading = true;
+        seriesState.errorType = '';
+        seriesState.errorMsg = '';
         const loadMoreBtn = document.getElementById('v2SeriesLoadMore');
         if (loadMoreBtn) {
             loadMoreBtn.textContent = '載入中...';
@@ -1270,47 +1274,61 @@
                 genreHint: seriesState.genre,
                 platformHint: platformCfg.shortLabel
             });
+            const recordBatchFailure = (batch) => {
+                if (!batch || !batch.doubanStatus || batch.doubanStatus === 'ok') return false;
+                seriesState.errorType = batch.doubanStatus;
+                seriesState.errorMsg = batch.doubanErrorMsg || '資料讀取失敗，請稍後重試。';
+                return true;
+            };
 
             if (useTwoStage) {
                 const recentRange = `${currentYear - 1},${currentYear}`;
                 if (!seriesState.recentDone) {
                     const recentBatch = await fetchPlatformBatch(recentRange, seriesState.recentStart);
                     if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
-                    seriesState.recentStart += 20;
-                    if (recentBatch.length < 20) {
-                        seriesState.recentDone = true;
-                    }
-                    extraDouban = [...recentBatch];
-
-                    // 第一頁不足 10 筆時先補全部年份第一批，並把該段起點移至 20
-                    if (!append && recentBatch.length < 10) {
-                        const broader = await fetchPlatformBatch('', seriesState.allStart);
-                        if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
-                        seriesState.allStart += 20;
-                        if (broader.length < 20) {
-                            seriesState.allDone = true;
+                    if (!recordBatchFailure(recentBatch)) {
+                        seriesState.recentStart += 20;
+                        if (recentBatch.length < 20) {
+                            seriesState.recentDone = true;
                         }
-                        extraDouban.push(...broader);
+                        extraDouban = [...recentBatch];
+
+                        // 第一頁不足 10 筆時先補全部年份第一批，並把該段起點移至 20
+                        if (!append && recentBatch.length < 10) {
+                            const broader = await fetchPlatformBatch('', seriesState.allStart);
+                            if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
+                            if (!recordBatchFailure(broader)) {
+                                seriesState.allStart += 20;
+                                if (broader.length < 20) {
+                                    seriesState.allDone = true;
+                                }
+                                extraDouban.push(...broader);
+                            }
+                        }
                     }
                 } else if (!seriesState.allDone) {
                     const allBatch = await fetchPlatformBatch('', seriesState.allStart);
                     if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
-                    seriesState.allStart += 20;
-                    if (allBatch.length < 20) {
-                        seriesState.allDone = true;
+                    if (!recordBatchFailure(allBatch)) {
+                        seriesState.allStart += 20;
+                        if (allBatch.length < 20) {
+                            seriesState.allDone = true;
+                        }
+                        extraDouban = [...allBatch];
                     }
-                    extraDouban = [...allBatch];
                 }
             } else {
                 seriesState.recentDone = true;
                 if (!seriesState.allDone) {
                     const singleBatch = await fetchPlatformBatch(yCfg && yCfg.range ? yCfg.range : '', seriesState.allStart);
                     if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
-                    seriesState.allStart += 20;
-                    if (singleBatch.length < 20) {
-                        seriesState.allDone = true;
+                    if (!recordBatchFailure(singleBatch)) {
+                        seriesState.allStart += 20;
+                        if (singleBatch.length < 20) {
+                            seriesState.allDone = true;
+                        }
+                        extraDouban = [...singleBatch];
                     }
-                    extraDouban = [...singleBatch];
                 }
             }
             seriesState.start = seriesState.allStart;
@@ -1384,7 +1402,10 @@
         }
 
         if (noticeEl) {
-            if (hasUnknownStatusInPlatform && list.length > 0) {
+            if (seriesState.errorType === 'error' && list.length > 0) {
+                noticeEl.innerHTML = `讀取更多資料失敗：${esc(seriesState.errorMsg || '請稍後重試')} <button type="button" class="ml-2 underline text-sky-300 font-semibold" onclick="VantvApp.retrySeriesLoad()">重試</button>`;
+                noticeEl.classList.remove('hidden');
+            } else if (hasUnknownStatusInPlatform && list.length > 0) {
                 const platforms = window.VantvData.SERIES_PLATFORMS || [];
                 const pCfg = platforms.find(p => p.slug === seriesState.platform);
                 noticeEl.textContent = `提示：「${pCfg ? pCfg.label : seriesState.platform}」平台目錄未預先提供連載／已完結標記，已顯示全部符合條件的劇集，點開影片即可查看最新集數。`;
@@ -1394,16 +1415,53 @@
             }
         }
 
-        if (countEl) countEl.textContent = `共 ${list.length} 部電視劇`;
-        if (loadMoreBtn) {
-            const isPlatformExhausted = !!(seriesState.platform && seriesState.recentDone && seriesState.allDone);
-            loadMoreBtn.textContent = isPlatformExhausted ? '已顯示全部電視劇' : '載入更多電視劇';
-            loadMoreBtn.disabled = isPlatformExhausted;
+        if (countEl) {
+            if (list.length === 0 && seriesState.errorType === 'disabled') {
+                countEl.textContent = '豆瓣輔助未開啟';
+            } else if (list.length === 0 && seriesState.errorType === 'error') {
+                countEl.textContent = '讀取失敗';
+            } else {
+                countEl.textContent = `共 ${list.length} 部電視劇`;
+            }
         }
 
-        grid.innerHTML = list.length > 0
-            ? list.map(i => renderMediaCard(i, { showSeriesStatus: true })).join('')
-            : `<div class="v2-empty-state col-span-full">目前篩選條件下沒有符合的電視劇，請嘗試放寬條件或點「載入更多電視劇」。</div>`;
+        if (loadMoreBtn) {
+            const isPlatformExhausted = !!(seriesState.platform && seriesState.recentDone && seriesState.allDone);
+            if (list.length === 0 && (seriesState.errorType === 'disabled' || seriesState.errorType === 'error')) {
+                loadMoreBtn.classList.add('hidden');
+            } else {
+                loadMoreBtn.classList.remove('hidden');
+                if (seriesState.errorType === 'error') {
+                    loadMoreBtn.textContent = '讀取失敗，點此重試';
+                    loadMoreBtn.disabled = false;
+                } else {
+                    loadMoreBtn.textContent = isPlatformExhausted ? '已顯示全部電視劇' : '載入更多電視劇';
+                    loadMoreBtn.disabled = isPlatformExhausted;
+                }
+            }
+        }
+
+        if (list.length > 0) {
+            grid.innerHTML = list.map(i => renderMediaCard(i, { showSeriesStatus: true })).join('');
+        } else if (seriesState.errorType === 'disabled') {
+            grid.innerHTML = `
+                <div class="v2-empty-state col-span-full">
+                    <p class="text-base font-medium text-slate-200 mb-1">豆瓣推薦輔助尚未開啟</p>
+                    <p class="text-sm text-slate-400 mb-4">播放平台分類依賴豆瓣標籤資料，請先至設定頁開啟「豆瓣推薦資料輔助」。</p>
+                    <button type="button" class="v2-btn-primary" onclick="VantvApp.navigate('settings')">前往設定開啟</button>
+                </div>
+            `;
+        } else if (seriesState.errorType === 'error') {
+            grid.innerHTML = `
+                <div class="v2-empty-state col-span-full">
+                    <p class="text-base font-medium text-red-300 mb-1">平台資料讀取失敗</p>
+                    <p class="text-sm text-slate-400 mb-4">${esc(seriesState.errorMsg || '無法取得豆瓣資料，請檢查網路或稍後重試。')}</p>
+                    <button type="button" class="v2-btn-primary" onclick="VantvApp.retrySeriesLoad()">重試</button>
+                </div>
+            `;
+        } else {
+            grid.innerHTML = `<div class="v2-empty-state col-span-full">沒有符合條件的電視劇，請嘗試放寬篩選條件或切換其他平台。</div>`;
+        }
     }
 
     function updateSeriesFilter(key, val) {
@@ -3107,6 +3165,7 @@
         updateSeriesFilter,
         resetSeriesFilters,
         loadMoreSeries: () => loadSeriesView(true),
+        retrySeriesLoad: () => loadSeriesView(seriesState.items.length > 0),
         setShortDramaTab,
         loadShortDramaView,
         filterShortDrama,

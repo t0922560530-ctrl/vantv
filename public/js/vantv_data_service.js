@@ -680,19 +680,42 @@
     }
 
     async function fetchDoubanFeed({ tags = '', genres = '', countries = '', year_range = '', sort = 'T', start = 0, mediaTypeHint = 'movie', countryHint = '', genreHint = '', platformHint = '' } = {}) {
-        if (localStorage.getItem('doubanEnabled') === 'false') return [];
-        if (typeof fetchNewDoubanSearch !== 'function') return [];
-        const data = await fetchNewDoubanSearch({
-            tags,
-            genres,
-            countries,
-            year_range,
-            sort,
-            range: '0,10',
-            start: String(start || 0)
-        });
-        const subjects = (data && Array.isArray(data.subjects)) ? data.subjects : [];
-        return subjects.map(s => normalizeDoubanItem(s, mediaTypeHint, countryHint, genreHint, year_range, platformHint));
+        const withStatus = (arr, status, errorCode = '', errorMsg = '') => {
+            arr.doubanStatus = status;
+            arr.doubanError = errorCode;
+            arr.doubanErrorMsg = errorMsg;
+            return arr;
+        };
+        if (localStorage.getItem('doubanEnabled') === 'false') {
+            return withStatus([], 'disabled', 'disabled', '豆瓣推薦輔助目前已關閉，請先於設定頁開啟。');
+        }
+        if (typeof fetchNewDoubanSearch !== 'function') {
+            return withStatus([], 'error', 'unavailable', '豆瓣資料模組尚未就緒，請稍後重試。');
+        }
+        try {
+            const data = await fetchNewDoubanSearch({
+                tags,
+                genres,
+                countries,
+                year_range,
+                sort,
+                range: '0,10',
+                start: String(start || 0)
+            });
+            if (data && data.error) {
+                return withStatus(
+                    [],
+                    'error',
+                    data.error.code || 'error',
+                    data.error.msg || '豆瓣資料讀取失敗，請稍後重試。'
+                );
+            }
+            const subjects = (data && Array.isArray(data.subjects)) ? data.subjects : [];
+            const items = subjects.map(s => normalizeDoubanItem(s, mediaTypeHint, countryHint, genreHint, year_range, platformHint));
+            return withStatus(items, 'ok');
+        } catch (err) {
+            return withStatus([], 'error', 'exception', (err && err.message) ? err.message : '豆瓣資料讀取失敗，請稍後重試。');
+        }
     }
 
     function toSimp(str) {

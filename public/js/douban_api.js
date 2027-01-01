@@ -148,7 +148,8 @@ async function fetchDoubanData(url) {
         try {
             if (typeof tauriConstants === 'undefined' || !tauriConstants.invoke) {
                  console.warn('Tauri API (invoke) not available for Douban request.');
-                 return { subjects: [] }; 
+                 const err = { code: 'unavailable', msg: '網路代理模組尚未就緒' };
+                 return url.includes('search_tags') ? { tags: [], error: err } : { subjects: [], error: err }; 
             }
 
             const response = await tauriConstants.invoke('make_http_request', { options: requestOptions });
@@ -166,18 +167,10 @@ async function fetchDoubanData(url) {
                     } else if (url.startsWith('https://movie.douban.com/j/chart/top_list') && Array.isArray(jsonData)) {
                         // Chart API: data is the array itself
                         console.log('[MY_APP_DEBUG_DOUBAN] Chart API (/j/chart/top_list) response detected as direct array. Wrapping in "subjects".');
-                        // No, we don't wrap here. fetchDoubanData should return the raw JSON structure.
-                        // The calling function (fetchDoubanChartTopList) will handle the wrapping.
-                        // So, if it's an array from chart/top_list, we return it as is.
-                        // The cache will store the array.
                     }
-                    // For /j/search_subjects, data is already in jsonData.subjects
-                    // For /j/search_tags, data is in jsonData.tags
                     
                     const isRateLimited = jsonData.msg && jsonData.msg.includes("检测到有异常请求");
 
-                    // Check for successful data structure or rate limit
-                    // For chart/top_list, jsonData itself is the array of subjects.
                     const hasData = typeof jsonData.subjects !== 'undefined' || 
                                     typeof jsonData.tags !== 'undefined' ||
                                     (url.startsWith('https://movie.douban.com/j/chart/top_list') && Array.isArray(jsonData));
@@ -199,20 +192,21 @@ async function fetchDoubanData(url) {
                             await new Promise(resolve => setTimeout(resolve, delayForThisAttempt));
                             continue; // Go to next retry attempt
                         } else {
-                            // Max retries reached for rate limit
-                            if (url.includes('search_tags')) return { tags: [], error: jsonData };
-                            return { subjects: [], error: jsonData }; 
+                            const err = { code: 'rate_limited', msg: '豆瓣暫時限制請求頻率，請稍後重試', raw: jsonData };
+                            if (url.includes('search_tags')) return { tags: [], error: err };
+                            return { subjects: [], error: err }; 
                         }
                     } else { 
-                         console.warn(`[MY_APP_DEBUG_DOUBAN] API response for ${url} (Attempt ${attempt+1}) did not contain 'subjects' or 'tags' key, and not a rate limit. Normalizing. Response:`, jsonData);
-                        if (url.includes('search_tags')) return { tags: [] }; 
-                        return { subjects: [] }; 
+                        console.warn(`[MY_APP_DEBUG_DOUBAN] API response for ${url} (Attempt ${attempt+1}) did not contain 'subjects' or 'tags' key, and not a rate limit. Normalizing. Response:`, jsonData);
+                        const err = { code: 'invalid_format', msg: '豆瓣回傳資料格式異常' };
+                        if (url.includes('search_tags')) return { tags: [], error: err }; 
+                        return { subjects: [], error: err }; 
                     }
                 } catch (parseError) {
                     console.error(`[MY_APP_DEBUG_DOUBAN] Failed to parse response body (Attempt ${attempt+1}) from Rust as JSON. Error:`, parseError, 'Body:', response.body);
-                    // Don't retry on parse error, likely malformed response
-                    if (url.includes('search_tags')) return { tags: [] };
-                    return { subjects: [] }; 
+                    const err = { code: 'parse_error', msg: '豆瓣資料解析失敗' };
+                    if (url.includes('search_tags')) return { tags: [], error: err };
+                    return { subjects: [], error: err }; 
                 }
             } else { // HTTP error (e.g., 4xx, 5xx from Douban itself, not network error caught by outer catch)
                 console.error(`[MY_APP_DEBUG_DOUBAN] Douban API request via Rust failed (Attempt ${attempt+1}). Status: ${response.status}, Body: ${response.body.substring(0, 200)}`);
@@ -222,8 +216,9 @@ async function fetchDoubanData(url) {
                     await new Promise(resolve => setTimeout(resolve, delayForThisAttempt));
                     continue;
                 } else {
-                    if (url.includes('search_tags')) return { tags: [] };
-                    return { subjects: [] }; 
+                    const err = { code: 'http_error', status: response.status, msg: `豆瓣伺服器回應異常 (HTTP ${response.status})` };
+                    if (url.includes('search_tags')) return { tags: [], error: err };
+                    return { subjects: [], error: err }; 
                 }
             }
         } catch (error) { // Network error or error invoking tauri command
@@ -234,16 +229,17 @@ async function fetchDoubanData(url) {
                 await new Promise(resolve => setTimeout(resolve, delayForThisAttempt));
                 continue; // Crucial for retry loop on network/invoke errors
             } else {
-                // Max retries reached for network/invoke errors
-                if (url.includes('search_tags')) return { tags: [] };
-                return { subjects: [] }; 
+                const err = { code: 'network_error', msg: '無法連線至豆瓣服務，請檢查網路後重試' };
+                if (url.includes('search_tags')) return { tags: [], error: err };
+                return { subjects: [], error: err }; 
             }
         }
     }
     // Fallback if all retries fail
     console.error(`[Douban API] All retries failed for ${url}.`);
-    if (url.includes('search_tags')) return { tags: [], error: { msg: "All retries failed."} };
-    return { subjects: [], error: { msg: "All retries failed."} };
+    const fallbackErr = { code: 'retry_exhausted', msg: '豆瓣資料讀取逾時，請稍後重試' };
+    if (url.includes('search_tags')) return { tags: [], error: fallbackErr };
+    return { subjects: [], error: fallbackErr };
 }
 
 // Depends on: fetchDoubanData (now in this file)
