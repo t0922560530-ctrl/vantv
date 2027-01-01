@@ -97,7 +97,8 @@
 
     const rankingState = {
         mediaType: 'all', // all | movie | series | anime | documentary | variety
-        tab: 'weekly_hot', // weekly_hot | top_rated
+        tab: 'weekly_hot', // weekly_hot | top_rated | classic
+        region: '', // '' | chinese | western | jpkr
         year: '', // '' means smart recency
         start: 0,
         seq: 0,
@@ -650,6 +651,7 @@
                     <div class="v2-tabs mb-3" id="v2HomeRankingTabs">
                         <button type="button" class="v2-tab ${homeState.rankingTab === 'weekly_hot' ? 'active' : ''}" onclick="VantvApp.switchHomeRankingTab('weekly_hot')">近期熱門</button>
                         <button type="button" class="v2-tab ${homeState.rankingTab === 'top_rated' ? 'active' : ''}" onclick="VantvApp.switchHomeRankingTab('top_rated')">高分榜</button>
+                        <button type="button" class="v2-tab ${homeState.rankingTab === 'classic' ? 'active' : ''}" onclick="VantvApp.switchHomeRankingTab('classic')">經典榜</button>
                     </div>
                     <div id="v2HomeRankingNotice" class="hidden mb-2 px-3 py-1.5 rounded-lg bg-amber-950/40 border border-amber-500/30 text-xs text-amber-200"></div>
                     <div id="v2HomeRankingShelf" class="v2-shelf">${renderSkeletonCards(8, true)}</div>
@@ -915,7 +917,12 @@
 
     function normalizeRankingTab(tab) {
         if (!tab || tab === 'most_viewed') return 'weekly_hot';
-        return ['weekly_hot', 'top_rated'].includes(tab) ? tab : 'weekly_hot';
+        return ['weekly_hot', 'top_rated', 'classic'].includes(tab) ? tab : 'weekly_hot';
+    }
+
+    function normalizeRankingRegion(region) {
+        const list = window.VantvData.RANKING_REGIONS || [];
+        return list.some(r => r.slug === region) ? region : '';
     }
 
     async function switchHomeRankingTab(tab) {
@@ -925,7 +932,7 @@
         const seq = homeState.rankingSeq;
         const tabsEl = document.getElementById('v2HomeRankingTabs');
         if (tabsEl) {
-            const keys = ['weekly_hot', 'top_rated'];
+            const keys = ['weekly_hot', 'top_rated', 'classic'];
             tabsEl.querySelectorAll('button').forEach((b, i) => b.classList.toggle('active', keys[i] === safeTab));
         }
         const shelf = document.getElementById('v2HomeRankingShelf');
@@ -934,7 +941,7 @@
 
         if (noticeEl) noticeEl.classList.add('hidden');
         shelf.innerHTML = renderSkeletonCards(8, true);
-        const items = await fetchRankingItems(safeTab, homeState.rankingType || 'all', 0);
+        const items = await fetchRankingItems(safeTab, homeState.rankingType || 'all', 0, '', '');
         if (seq !== homeState.rankingSeq || currentRoute.page !== 'home') return;
 
         if (noticeEl) {
@@ -951,44 +958,90 @@
             : `<div class="v2-empty-state w-full">暫無排行榜資料</div>`;
     }
 
-    async function fetchRankingItems(tab, mediaType = 'all', start = 0, yearVal = '') {
+    async function fetchRankingItems(tab, mediaType = 'all', start = 0, yearVal = '', regionVal = '') {
         const safeTab = normalizeRankingTab(tab);
+        const safeRegion = normalizeRankingRegion(regionVal);
         const currentYear = new Date().getFullYear();
         const typeList = window.VantvData.RANKING_TYPES || [];
         const typeCfg = typeList.find(r => r.slug === mediaType) || { slug: 'all', doubanTag: '' };
+        const regionList = window.VantvData.RANKING_REGIONS || [{ slug: '', label: '全部地區', doubanCountries: [''] }];
+        const regionCfg = regionList.find(r => r.slug === safeRegion) || regionList[0];
+        const doubanCountriesList = Array.isArray(regionCfg.doubanCountries) && regionCfg.doubanCountries.length > 0
+            ? regionCfg.doubanCountries
+            : [''];
         const doubanTag = typeCfg.doubanTag || '';
         const hint = mediaType || 'all';
         const yCfg = yearVal ? (window.VantvData.YEAR_OPTIONS || []).find(y => y.value === yearVal) : null;
         const explicitYearRange = yCfg && yCfg.range ? yCfg.range : '';
 
+        const doubanSort = (safeTab === 'top_rated' || safeTab === 'classic') ? 'S' : 'T';
+        const effectiveYearRange = safeTab === 'classic'
+            ? (explicitYearRange || '1900,2019')
+            : (safeTab === 'top_rated'
+                ? explicitYearRange
+                : (explicitYearRange || `${currentYear - 1},${currentYear}`));
+
         let items = [];
-        if (safeTab === 'top_rated') {
+        if (doubanCountriesList.length === 1) {
             items = await window.VantvData.fetchDoubanFeed({
-                sort: 'S',
+                sort: doubanSort,
                 tags: doubanTag,
-                year_range: explicitYearRange,
+                countries: doubanCountriesList[0],
+                year_range: effectiveYearRange,
                 start,
-                mediaTypeHint: hint
+                mediaTypeHint: hint,
+                countryHint: regionCfg.slug ? regionCfg.label : ''
             });
         } else {
-            // 抓去年＋今年，避免一月初榜單只剩少數剛建檔的新片
-            items = await window.VantvData.fetchDoubanFeed({
-                sort: 'T',
-                tags: doubanTag,
-                year_range: explicitYearRange || `${currentYear - 1},${currentYear}`,
-                start,
-                mediaTypeHint: hint
-            });
+            const batches = await Promise.all(doubanCountriesList.map(countryName =>
+                window.VantvData.fetchDoubanFeed({
+                    sort: doubanSort,
+                    tags: doubanTag,
+                    countries: countryName,
+                    year_range: effectiveYearRange,
+                    start,
+                    mediaTypeHint: hint,
+                    countryHint: countryName
+                })
+            ));
+            const okBatches = batches.filter(b => !b.doubanStatus || b.doubanStatus === 'ok');
+            if (okBatches.length === 0) {
+                items = batches[0] || [];
+            } else {
+                const merged = [];
+                const seen = new Set();
+                if (doubanSort === 'S') {
+                    for (const b of okBatches) {
+                        for (const it of b) {
+                            const k = (it.title || '').toLowerCase();
+                            if (!seen.has(k)) { seen.add(k); merged.push(it); }
+                        }
+                    }
+                    merged.sort((a, b) => (b.rating || -1) - (a.rating || -1));
+                } else {
+                    const maxLen = Math.max(...okBatches.map(b => b.length), 0);
+                    for (let idx = 0; idx < maxLen; idx++) {
+                        for (const b of okBatches) {
+                            const it = b[idx];
+                            if (!it) continue;
+                            const k = (it.title || '').toLowerCase();
+                            if (!seen.has(k)) { seen.add(k); merged.push(it); }
+                        }
+                    }
+                }
+                merged.doubanStatus = 'ok';
+                items = merged;
+            }
         }
 
         // Honest fallback to real VOD items if Douban is disabled or empty
-        if (items.length === 0 && start === 0 && mediaType !== 'variety') {
+        if (items.length === 0 && start === 0 && mediaType !== 'variety' && !safeRegion) {
             const vodFallback = await window.VantvData.fetchVodMultiPage({
                 mediaType: mediaType === 'all' ? 'all' : mediaType,
                 pages: [1, 2],
                 maxSources: 2
             });
-            const sortedFallback = window.VantvData.sortMediaItems(vodFallback, safeTab === 'top_rated' ? 'rating' : 'published_at');
+            const sortedFallback = window.VantvData.sortMediaItems(vodFallback, (safeTab === 'top_rated' || safeTab === 'classic') ? 'rating' : 'published_at');
             sortedFallback.rankingSource = 'vod_fallback';
             sortedFallback.rankingFallbackReason = items.doubanStatus === 'disabled'
                 ? '豆瓣推薦輔助已關閉'
@@ -2059,12 +2112,14 @@
         if (!root) return;
 
         rankingState.tab = normalizeRankingTab(rankingState.tab);
+        rankingState.region = normalizeRankingRegion(rankingState.region);
         const currentYear = new Date().getFullYear();
         const rankTypes = window.VantvData.RANKING_TYPES || [];
+        const rankRegions = window.VantvData.RANKING_REGIONS || [{ slug: '', label: '全部地區' }];
         const activeType = rankTypes.find(r => r.slug === rankingState.mediaType) || rankTypes[0] || { label: '全部綜合' };
         const yearDefaultLabel = rankingState.tab === 'weekly_hot'
             ? `預設（${currentYear - 1}-${currentYear} 近期熱門）`
-            : '全部年份';
+            : (rankingState.tab === 'classic' ? '預設（1900-2019 經典片）' : '全部年份');
 
         if (!append) {
             rankingState.seq = (rankingState.seq || 0) + 1;
@@ -2096,6 +2151,7 @@
                             <div class="v2-tabs">
                                 <button type="button" class="v2-tab ${rankingState.tab === 'weekly_hot' ? 'active' : ''}" onclick="VantvApp.setRankingTab('weekly_hot')">近期熱門</button>
                                 <button type="button" class="v2-tab ${rankingState.tab === 'top_rated' ? 'active' : ''}" onclick="VantvApp.setRankingTab('top_rated')">高分榜</button>
+                                <button type="button" class="v2-tab ${rankingState.tab === 'classic' ? 'active' : ''}" onclick="VantvApp.setRankingTab('classic')">經典榜</button>
                             </div>
 
                             <span class="v2-filter-label ml-auto">年份</span>
@@ -2105,6 +2161,14 @@
                                     <option value="${y.value}" ${rankingState.year === y.value ? 'selected' : ''}>${esc(y.label)}</option>
                                 `).join('')}
                             </select>
+                        </div>
+                        <div class="v2-filter-row">
+                            <span class="v2-filter-label">地區篩選</span>
+                            <div class="v2-tabs">
+                                ${rankRegions.map(rg => `
+                                    <button type="button" class="v2-tab ${rankingState.region === rg.slug ? 'active' : ''}" onclick="VantvApp.setRankingRegion('${rg.slug}')">${esc(rg.label)}</button>
+                                `).join('')}
+                            </div>
                         </div>
                     </div>
 
@@ -2129,7 +2193,7 @@
             loadMoreBtn.disabled = true;
         }
 
-        const fetched = await fetchRankingItems(rankingState.tab, rankingState.mediaType || 'all', rankingState.start, rankingState.year || '');
+        const fetched = await fetchRankingItems(rankingState.tab, rankingState.mediaType || 'all', rankingState.start, rankingState.year || '', rankingState.region || '');
         if (seq !== rankingState.seq || currentRoute.page !== 'ranking') return;
 
         const isFailedFetch = !!(fetched && fetched.rankingSource !== 'vod_fallback' && (fetched.doubanStatus === 'error' || fetched.doubanStatus === 'disabled'));
@@ -2243,6 +2307,7 @@
     function syncRankingUrl() {
         try {
             const qObj = { type: rankingState.mediaType, tab: rankingState.tab };
+            if (rankingState.region) qObj.region = rankingState.region;
             if (rankingState.year) qObj.year = rankingState.year;
             const target = buildPath('ranking', '', qObj);
             window.history.replaceState({ page: 'ranking', param: '', queryObj: qObj }, '', isTauriWebView() ? `#${target}` : target);
@@ -2257,6 +2322,12 @@
 
     function setRankingTab(tab) {
         rankingState.tab = normalizeRankingTab(tab);
+        syncRankingUrl();
+        loadRankingView(false);
+    }
+
+    function setRankingRegion(regionVal) {
+        rankingState.region = normalizeRankingRegion(regionVal);
         syncRankingUrl();
         loadRankingView(false);
     }
@@ -3311,8 +3382,9 @@
                 if (route.query.type) rankingState.mediaType = route.query.type;
                 const requestedTab = route.query.tab || rankingState.tab;
                 rankingState.tab = normalizeRankingTab(requestedTab);
+                rankingState.region = normalizeRankingRegion(route.query.region || '');
                 rankingState.year = route.query.year || '';
-                if (route.query.tab && route.query.tab !== rankingState.tab) {
+                if ((route.query.tab && route.query.tab !== rankingState.tab) || (route.query.region && route.query.region !== rankingState.region)) {
                     syncRankingUrl();
                 }
                 loadRankingView(false);
@@ -3572,6 +3644,7 @@
         updateCountryFilter,
         setRankingType,
         setRankingTab,
+        setRankingRegion,
         setRankingYear,
         loadMoreRanking,
         retryRankingLoad: () => loadRankingView(rankingState.items.length > 0),

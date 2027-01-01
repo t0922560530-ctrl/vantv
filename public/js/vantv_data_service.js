@@ -71,6 +71,13 @@
         { slug: 'variety', label: '綜藝榜', shortLabel: '綜藝', doubanTag: '综艺' }
     ];
 
+    const RANKING_REGIONS = [
+        { slug: '', label: '全部地區', doubanCountries: [''] },
+        { slug: 'chinese', label: '華語', doubanCountries: ['中国大陆', '中国香港', '中国台湾'] },
+        { slug: 'western', label: '歐美', doubanCountries: ['欧美'] },
+        { slug: 'jpkr', label: '日韓', doubanCountries: ['日本', '韩国'] }
+    ];
+
     const BANNED_ADULT_KEYWORDS = [
         '伦理片', '倫理片', '福利', '里番动漫', '门事件', '萝莉少女', '制服诱惑',
         '国产传媒', 'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码',
@@ -971,6 +978,7 @@
         YEAR_OPTIONS,
         SERIES_PLATFORMS,
         RANKING_TYPES,
+        RANKING_REGIONS,
         MY_LIST_STORAGE_KEY,
         clearAllCaches,
         httpGetJson,
