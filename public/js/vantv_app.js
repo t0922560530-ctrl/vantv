@@ -624,7 +624,6 @@
                     <div class="v2-tabs mb-3" id="v2HomeRankingTabs">
                         <button type="button" class="v2-tab ${homeState.rankingTab === 'weekly_hot' ? 'active' : ''}" onclick="VantvApp.switchHomeRankingTab('weekly_hot')">本週熱門</button>
                         <button type="button" class="v2-tab ${homeState.rankingTab === 'top_rated' ? 'active' : ''}" onclick="VantvApp.switchHomeRankingTab('top_rated')">評分最高</button>
-                        <button type="button" class="v2-tab ${homeState.rankingTab === 'most_viewed' ? 'active' : ''}" onclick="VantvApp.switchHomeRankingTab('most_viewed')">最多觀看</button>
                     </div>
                     <div id="v2HomeRankingShelf" class="v2-shelf">${renderSkeletonCards(8, true)}</div>
                 </section>
@@ -873,20 +872,26 @@
         });
     }
 
+    function normalizeRankingTab(tab) {
+        if (!tab || tab === 'most_viewed') return 'weekly_hot';
+        return ['weekly_hot', 'top_rated'].includes(tab) ? tab : 'weekly_hot';
+    }
+
     async function switchHomeRankingTab(tab) {
-        homeState.rankingTab = tab;
+        const safeTab = normalizeRankingTab(tab);
+        homeState.rankingTab = safeTab;
         homeState.rankingSeq = (homeState.rankingSeq || 0) + 1;
         const seq = homeState.rankingSeq;
         const tabsEl = document.getElementById('v2HomeRankingTabs');
         if (tabsEl) {
-            const keys = ['weekly_hot', 'top_rated', 'most_viewed'];
-            tabsEl.querySelectorAll('button').forEach((b, i) => b.classList.toggle('active', keys[i] === tab));
+            const keys = ['weekly_hot', 'top_rated'];
+            tabsEl.querySelectorAll('button').forEach((b, i) => b.classList.toggle('active', keys[i] === safeTab));
         }
         const shelf = document.getElementById('v2HomeRankingShelf');
         if (!shelf) return;
 
         shelf.innerHTML = renderSkeletonCards(8, true);
-        const items = await fetchRankingItems(tab, homeState.rankingType || 'all', 0);
+        const items = await fetchRankingItems(safeTab, homeState.rankingType || 'all', 0);
         if (seq !== homeState.rankingSeq || currentRoute.page !== 'home') return;
 
         shelf.innerHTML = items.length > 0
@@ -895,6 +900,7 @@
     }
 
     async function fetchRankingItems(tab, mediaType = 'all', start = 0, yearVal = '') {
+        const safeTab = normalizeRankingTab(tab);
         const currentYear = new Date().getFullYear();
         const typeList = window.VantvData.RANKING_TYPES || [];
         const typeCfg = typeList.find(r => r.slug === mediaType) || { slug: 'all', doubanTag: '' };
@@ -904,16 +910,7 @@
         const explicitYearRange = yCfg && yCfg.range ? yCfg.range : '';
 
         let items = [];
-        if (tab === 'weekly_hot') {
-            // 抓去年＋今年，避免一月初榜單只剩少數剛建檔的新片
-            items = await window.VantvData.fetchDoubanFeed({
-                sort: 'T',
-                tags: doubanTag,
-                year_range: explicitYearRange || `${currentYear - 1},${currentYear}`,
-                start,
-                mediaTypeHint: hint
-            });
-        } else if (tab === 'top_rated') {
+        if (safeTab === 'top_rated') {
             items = await window.VantvData.fetchDoubanFeed({
                 sort: 'S',
                 tags: doubanTag,
@@ -922,16 +919,7 @@
                 mediaTypeHint: hint
             });
         } else {
-            // most_viewed: check real vod_hits first for the chosen category; fallback to recent (2025-2026) high-view titles
-            if (start === 0 && !explicitYearRange && mediaType !== 'variety') {
-                const pool = (mediaType === 'all' && homeState.vodPool.length > 0)
-                    ? homeState.vodPool
-                    : await window.VantvData.fetchVodMultiPage({ mediaType: mediaType === 'all' ? 'all' : mediaType, pages: [1, 2], maxSources: 2 });
-                const withRealHits = pool.filter(i => i.view_count && i.view_count > 0 && (mediaType === 'all' || i.media_type === mediaType));
-                if (withRealHits.length >= 8) {
-                    return window.VantvData.sortMediaItems(withRealHits, 'view_count');
-                }
-            }
+            // 抓去年＋今年，避免一月初榜單只剩少數剛建檔的新片
             items = await window.VantvData.fetchDoubanFeed({
                 sort: 'T',
                 tags: doubanTag,
@@ -948,7 +936,7 @@
                 pages: [1, 2],
                 maxSources: 2
             });
-            return window.VantvData.sortMediaItems(vodFallback, tab === 'top_rated' ? 'rating' : 'published_at');
+            return window.VantvData.sortMediaItems(vodFallback, safeTab === 'top_rated' ? 'rating' : 'published_at');
         }
         return items;
     }
@@ -1771,12 +1759,13 @@
         const root = document.getElementById('v2AppRoot');
         if (!root) return;
 
+        rankingState.tab = normalizeRankingTab(rankingState.tab);
         const currentYear = new Date().getFullYear();
         const rankTypes = window.VantvData.RANKING_TYPES || [];
         const activeType = rankTypes.find(r => r.slug === rankingState.mediaType) || rankTypes[0] || { label: '全部綜合' };
         const yearDefaultLabel = rankingState.tab === 'weekly_hot'
-            ? `預設（${currentYear} 最新熱門）`
-            : (rankingState.tab === 'most_viewed' ? `預設（${currentYear - 1}-${currentYear} 近期熱播）` : '全部年份');
+            ? `預設（${currentYear - 1}-${currentYear} 近期熱門）`
+            : '全部年份';
 
         if (!append) {
             rankingState.seq = (rankingState.seq || 0) + 1;
@@ -1803,7 +1792,6 @@
                             <div class="v2-tabs">
                                 <button type="button" class="v2-tab ${rankingState.tab === 'weekly_hot' ? 'active' : ''}" onclick="VantvApp.setRankingTab('weekly_hot')">本週熱門</button>
                                 <button type="button" class="v2-tab ${rankingState.tab === 'top_rated' ? 'active' : ''}" onclick="VantvApp.setRankingTab('top_rated')">評分最高</button>
-                                <button type="button" class="v2-tab ${rankingState.tab === 'most_viewed' ? 'active' : ''}" onclick="VantvApp.setRankingTab('most_viewed')">最多觀看</button>
                             </div>
 
                             <span class="v2-filter-label ml-auto">年份</span>
@@ -1885,7 +1873,7 @@
     }
 
     function setRankingTab(tab) {
-        rankingState.tab = tab;
+        rankingState.tab = normalizeRankingTab(tab);
         syncRankingUrl();
         loadRankingView(false);
     }
@@ -2930,13 +2918,18 @@
                 document.title = '國家地區 - VANTV';
                 loadCountryView(route.param);
                 break;
-            case 'ranking':
+            case 'ranking': {
                 document.title = '排行榜 - VANTV';
                 if (route.query.type) rankingState.mediaType = route.query.type;
-                if (route.query.tab) rankingState.tab = route.query.tab;
+                const requestedTab = route.query.tab || rankingState.tab;
+                rankingState.tab = normalizeRankingTab(requestedTab);
                 rankingState.year = route.query.year || '';
+                if (route.query.tab && route.query.tab !== rankingState.tab) {
+                    syncRankingUrl();
+                }
                 loadRankingView(false);
                 break;
+            }
             case 'mylist':
                 document.title = '我的片單 - VANTV';
                 if (route.param === 'history') myListState.tab = 'history';
