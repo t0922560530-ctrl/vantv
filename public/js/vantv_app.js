@@ -622,9 +622,10 @@
                         `).join('')}
                     </div>
                     <div class="v2-tabs mb-3" id="v2HomeRankingTabs">
-                        <button type="button" class="v2-tab ${homeState.rankingTab === 'weekly_hot' ? 'active' : ''}" onclick="VantvApp.switchHomeRankingTab('weekly_hot')">本週熱門</button>
-                        <button type="button" class="v2-tab ${homeState.rankingTab === 'top_rated' ? 'active' : ''}" onclick="VantvApp.switchHomeRankingTab('top_rated')">評分最高</button>
+                        <button type="button" class="v2-tab ${homeState.rankingTab === 'weekly_hot' ? 'active' : ''}" onclick="VantvApp.switchHomeRankingTab('weekly_hot')">近期熱門</button>
+                        <button type="button" class="v2-tab ${homeState.rankingTab === 'top_rated' ? 'active' : ''}" onclick="VantvApp.switchHomeRankingTab('top_rated')">高分榜</button>
                     </div>
+                    <div id="v2HomeRankingNotice" class="hidden mb-2 px-3 py-1.5 rounded-lg bg-amber-950/40 border border-amber-500/30 text-xs text-amber-200"></div>
                     <div id="v2HomeRankingShelf" class="v2-shelf">${renderSkeletonCards(8, true)}</div>
                 </section>
             </div>
@@ -888,11 +889,22 @@
             tabsEl.querySelectorAll('button').forEach((b, i) => b.classList.toggle('active', keys[i] === safeTab));
         }
         const shelf = document.getElementById('v2HomeRankingShelf');
+        const noticeEl = document.getElementById('v2HomeRankingNotice');
         if (!shelf) return;
 
+        if (noticeEl) noticeEl.classList.add('hidden');
         shelf.innerHTML = renderSkeletonCards(8, true);
         const items = await fetchRankingItems(safeTab, homeState.rankingType || 'all', 0);
         if (seq !== homeState.rankingSeq || currentRoute.page !== 'home') return;
+
+        if (noticeEl) {
+            if (items.rankingSource === 'vod_fallback' && items.length > 0) {
+                noticeEl.textContent = `註：目前改用影視站片單作為備援（${items.rankingFallbackReason || '豆瓣暫無回應'}）。`;
+                noticeEl.classList.remove('hidden');
+            } else {
+                noticeEl.classList.add('hidden');
+            }
+        }
 
         shelf.innerHTML = items.length > 0
             ? items.slice(0, 14).map((i, idx) => renderMediaCard(i, { isShelf: true, rankIndex: idx + 1 })).join('')
@@ -936,8 +948,16 @@
                 pages: [1, 2],
                 maxSources: 2
             });
-            return window.VantvData.sortMediaItems(vodFallback, safeTab === 'top_rated' ? 'rating' : 'published_at');
+            const sortedFallback = window.VantvData.sortMediaItems(vodFallback, safeTab === 'top_rated' ? 'rating' : 'published_at');
+            sortedFallback.rankingSource = 'vod_fallback';
+            sortedFallback.rankingFallbackReason = items.doubanStatus === 'disabled'
+                ? '豆瓣推薦輔助已關閉'
+                : (items.doubanStatus === 'error' ? (items.doubanErrorMsg || '豆瓣暫時無回應') : '豆瓣暫無符合資料');
+            sortedFallback.doubanStatus = items.doubanStatus || 'ok';
+            sortedFallback.doubanErrorMsg = items.doubanErrorMsg || '';
+            return sortedFallback;
         }
+        items.rankingSource = 'douban';
         return items;
     }
 
@@ -1790,8 +1810,8 @@
                         <div class="v2-filter-row">
                             <span class="v2-filter-label">排行依據</span>
                             <div class="v2-tabs">
-                                <button type="button" class="v2-tab ${rankingState.tab === 'weekly_hot' ? 'active' : ''}" onclick="VantvApp.setRankingTab('weekly_hot')">本週熱門</button>
-                                <button type="button" class="v2-tab ${rankingState.tab === 'top_rated' ? 'active' : ''}" onclick="VantvApp.setRankingTab('top_rated')">評分最高</button>
+                                <button type="button" class="v2-tab ${rankingState.tab === 'weekly_hot' ? 'active' : ''}" onclick="VantvApp.setRankingTab('weekly_hot')">近期熱門</button>
+                                <button type="button" class="v2-tab ${rankingState.tab === 'top_rated' ? 'active' : ''}" onclick="VantvApp.setRankingTab('top_rated')">高分榜</button>
                             </div>
 
                             <span class="v2-filter-label ml-auto">年份</span>
@@ -1804,6 +1824,7 @@
                         </div>
                     </div>
 
+                    <div id="v2RankingNotice" class="hidden mb-4 px-3.5 py-2.5 rounded-xl bg-amber-950/40 border border-amber-500/30 text-xs text-amber-200"></div>
                     <div id="v2RankingGrid" class="v2-poster-grid">${renderSkeletonCards(12)}</div>
                     <div class="mt-6 text-center">
                         <button id="v2RankingLoadMore" type="button" class="v2-btn-secondary" onclick="VantvApp.loadMoreRanking()">載入更多排行</button>
@@ -1839,10 +1860,22 @@
 
         const grid = document.getElementById('v2RankingGrid');
         const countEl = document.getElementById('v2RankingCount');
+        const noticeEl = document.getElementById('v2RankingNotice');
+        if (noticeEl) {
+            if (fetched.rankingSource === 'vod_fallback' && rankingState.items.length > 0) {
+                noticeEl.textContent = `註：目前改用影視站片單作為備援資料（${fetched.rankingFallbackReason || '豆瓣暫無回應'}）。`;
+                noticeEl.classList.remove('hidden');
+            } else if (!append) {
+                noticeEl.classList.add('hidden');
+            }
+        }
         if (countEl) countEl.textContent = `Top ${rankingState.items.length}`;
         if (loadMoreBtn) {
             const added = rankingState.items.length - beforeLen;
-            if (append && added === 0) {
+            if (fetched.rankingSource === 'vod_fallback') {
+                loadMoreBtn.textContent = '已顯示備援榜單';
+                loadMoreBtn.disabled = true;
+            } else if (append && added === 0) {
                 loadMoreBtn.textContent = '已顯示全部榜單';
                 loadMoreBtn.disabled = true;
             } else {
