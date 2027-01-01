@@ -1209,6 +1209,7 @@
                     </div>
                 </div>
 
+                ${seriesState.platform ? `<p class="mb-4 text-xs text-slate-400">分類依據豆瓣標籤，不代表該平台在台灣可看；實際播放來自影視站。</p>` : ''}
                 <div id="v2SeriesNotice" class="hidden mb-4 px-3.5 py-2.5 rounded-xl bg-sky-950/40 border border-sky-500/30 text-xs text-sky-200"></div>
                 <div id="v2SeriesGrid" class="v2-poster-grid">${renderSkeletonCards(12)}</div>
                 <div class="mt-6 text-center">
