@@ -102,7 +102,11 @@
         start: 0,
         seq: 0,
         items: [],
-        loading: false
+        loading: false,
+        errorType: '',
+        errorMsg: '',
+        sourceLabel: '',
+        updatedAt: 0
     };
 
     const myListState = {
@@ -1947,6 +1951,109 @@
     // =========================================================================
     // 6. RANKING PAGE (/ranking)
     // =========================================================================
+    function renderRankingTopCard(item, rank) {
+        registerItem(item);
+        const safeId = esc(item.id);
+        const safeTitle = esc(item.title);
+        const safeTitleJs = String(item.title || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const safePoster = esc(item.poster_url || 'image/nomedia.png');
+        const medalColors = [
+            'bg-amber-500/20 text-amber-300 border-amber-400/50',
+            'bg-slate-300/20 text-slate-200 border-slate-300/50',
+            'bg-orange-500/20 text-orange-300 border-orange-400/50'
+        ];
+        const badgeCls = medalColors[rank - 1] || medalColors[2];
+        const metaParts = [
+            item.release_year ? `${item.release_year}` : '',
+            item.country || '',
+            mediaTypeLabel(item.media_type)
+        ].filter(Boolean);
+
+        return `
+            <article class="p-3.5 rounded-2xl bg-[#0d1526] border border-slate-700/60 hover:border-sky-400/60 transition cursor-pointer flex gap-3.5 min-w-0"
+                     onclick="VantvApp.openItem('${safeId}')">
+                <div class="relative w-24 sm:w-28 aspect-[2/3] rounded-xl overflow-hidden bg-slate-900 flex-shrink-0 border border-slate-700/50">
+                    <img src="${safePoster}" data-original-src="${safePoster}" alt="${safeTitle}" loading="lazy"
+                         referrerpolicy="no-referrer-when-downgrade"
+                         onerror="if(window.VanTVDownload){window.VanTVDownload.loadImageFallback(this, this.dataset.originalSrc);}else{this.onerror=null;this.src='image/nomedia.png';}"
+                         class="w-full h-full object-cover">
+                    <span class="absolute top-1.5 left-1.5 px-2 py-0.5 text-xs font-extrabold rounded-md border backdrop-blur-sm ${badgeCls}">#${rank}</span>
+                </div>
+                <div class="min-w-0 flex-1 flex flex-col justify-between gap-2">
+                    <div class="min-w-0">
+                        <h3 class="text-base font-bold text-slate-100 line-clamp-2 leading-snug" title="${safeTitle}">${safeTitle}</h3>
+                        <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                            ${item.rating ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold">★ ${item.rating}</span>` : ''}
+                            ${metaParts.map(m => `<span class="text-slate-400">${esc(m)}</span>`).join('<span class="text-slate-600">·</span>')}
+                        </div>
+                        ${item.description ? `<p class="mt-1.5 text-xs text-slate-400 line-clamp-2 leading-relaxed">${esc(item.description)}</p>` : ''}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2 pt-1">
+                        <button type="button" class="v2-btn-primary" style="padding:6px 12px;font-size:12px;"
+                                onclick="event.stopPropagation(); VantvApp.navigate('search', '', { q: '${safeTitleJs}' })">
+                            🔍 搜尋片源
+                        </button>
+                        <span class="text-[11px] text-slate-500 truncate">${esc(item.source_name || (item.provider === 'douban' ? '豆瓣' : '影視站'))}</span>
+                    </div>
+                </div>
+            </article>
+        `;
+    }
+
+    function renderRankingCompactRow(item, rank) {
+        registerItem(item);
+        const safeId = esc(item.id);
+        const safeTitle = esc(item.title);
+        const safeTitleJs = String(item.title || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const safePoster = esc(item.poster_url || 'image/nomedia.png');
+        const subMeta = [
+            item.release_year ? `${item.release_year}` : '',
+            item.country || '',
+            mediaTypeLabel(item.media_type),
+            item.source_name || (item.provider === 'douban' ? '豆瓣' : '')
+        ].filter(Boolean).join(' · ');
+
+        return `
+            <article class="p-2.5 rounded-xl bg-[#0d1526] border border-slate-800/80 hover:border-sky-400/50 transition cursor-pointer flex items-center gap-3 min-w-0"
+                     onclick="VantvApp.openItem('${safeId}')">
+                <span class="w-8 text-center text-sm font-bold text-slate-400 flex-shrink-0">#${rank}</span>
+                <div class="w-11 h-16 rounded-lg overflow-hidden bg-slate-900 flex-shrink-0 border border-slate-700/40">
+                    <img src="${safePoster}" data-original-src="${safePoster}" alt="${safeTitle}" loading="lazy"
+                         referrerpolicy="no-referrer-when-downgrade"
+                         onerror="if(window.VanTVDownload){window.VanTVDownload.loadImageFallback(this, this.dataset.originalSrc);}else{this.onerror=null;this.src='image/nomedia.png';}"
+                         class="w-full h-full object-cover">
+                </div>
+                <div class="min-w-0 flex-1">
+                    <h3 class="text-sm font-semibold text-slate-100 truncate" title="${safeTitle}">${safeTitle}</h3>
+                    <div class="text-xs text-slate-400 truncate mt-1">${esc(subMeta)}</div>
+                </div>
+                <div class="flex items-center gap-2 flex-shrink-0">
+                    ${item.rating ? `<span class="px-2 py-0.5 text-xs font-bold rounded bg-amber-500/15 text-amber-300">★ ${item.rating}</span>` : ''}
+                    <button type="button" class="px-2.5 py-1 text-xs rounded-lg bg-[#13203b] hover:bg-blue-600/80 border border-slate-700 text-slate-200 transition"
+                            onclick="event.stopPropagation(); VantvApp.navigate('search', '', { q: '${safeTitleJs}' })">
+                        找片源
+                    </button>
+                </div>
+            </article>
+        `;
+    }
+
+    function renderRankingItemsLayout(items) {
+        if (!Array.isArray(items) || items.length === 0) return '';
+        const top3 = items.slice(0, 3);
+        const rest = items.slice(3);
+        return `
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                ${top3.map((it, idx) => renderRankingTopCard(it, idx + 1)).join('')}
+            </div>
+            ${rest.length > 0 ? `
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                    ${rest.map((it, idx) => renderRankingCompactRow(it, idx + 4)).join('')}
+                </div>
+            ` : ''}
+        `;
+    }
+
     async function loadRankingView(append = false) {
         const root = document.getElementById('v2AppRoot');
         if (!root) return;
@@ -1963,10 +2070,15 @@
             rankingState.seq = (rankingState.seq || 0) + 1;
             rankingState.start = 0;
             rankingState.items = [];
+            rankingState.errorType = '';
+            rankingState.errorMsg = '';
             root.innerHTML = `
                 <div class="v2-container py-6">
-                    <div class="v2-section-header">
-                        <h1 class="v2-section-title" style="font-size:22px;">影視排行榜 · ${esc(activeType.label)}</h1>
+                    <div class="v2-section-header flex-wrap gap-2">
+                        <div>
+                            <h1 class="v2-section-title" style="font-size:22px;">影視排行榜 · ${esc(activeType.label)}</h1>
+                            <p id="v2RankingMeta" class="text-xs text-slate-400 mt-1">正在讀取榜單資料...</p>
+                        </div>
                         <span id="v2RankingCount" class="text-xs text-slate-400">載入中...</span>
                     </div>
 
@@ -1997,7 +2109,7 @@
                     </div>
 
                     <div id="v2RankingNotice" class="hidden mb-4 px-3.5 py-2.5 rounded-xl bg-amber-950/40 border border-amber-500/30 text-xs text-amber-200"></div>
-                    <div id="v2RankingGrid" class="v2-poster-grid">${renderSkeletonCards(12)}</div>
+                    <div id="v2RankingGrid" class="space-y-5"><div class="v2-poster-grid">${renderSkeletonCards(9)}</div></div>
                     <div class="mt-6 text-center">
                         <button id="v2RankingLoadMore" type="button" class="v2-btn-secondary" onclick="VantvApp.loadMoreRanking()">載入更多排行</button>
                     </div>
@@ -2009,6 +2121,8 @@
 
         const seq = rankingState.seq;
         rankingState.loading = true;
+        rankingState.errorType = '';
+        rankingState.errorMsg = '';
         const loadMoreBtn = document.getElementById('v2RankingLoadMore');
         if (loadMoreBtn) {
             loadMoreBtn.textContent = '載入中...';
@@ -2018,47 +2132,111 @@
         const fetched = await fetchRankingItems(rankingState.tab, rankingState.mediaType || 'all', rankingState.start, rankingState.year || '');
         if (seq !== rankingState.seq || currentRoute.page !== 'ranking') return;
 
+        const isFailedFetch = !!(fetched && fetched.rankingSource !== 'vod_fallback' && (fetched.doubanStatus === 'error' || fetched.doubanStatus === 'disabled'));
         const beforeLen = rankingState.items.length;
-        const seen = new Set(rankingState.items.map(x => x.title.toLowerCase()));
-        for (const it of fetched) {
-            const k = (it.title || '').toLowerCase();
-            if (!seen.has(k)) {
-                rankingState.items.push(it);
-                seen.add(k);
+
+        if (isFailedFetch) {
+            rankingState.errorType = fetched.doubanStatus;
+            rankingState.errorMsg = fetched.doubanErrorMsg || '排行榜資料讀取失敗，請稍後重試。';
+        } else {
+            const seen = new Set(rankingState.items.map(x => x.title.toLowerCase()));
+            for (const it of fetched) {
+                const k = (it.title || '').toLowerCase();
+                if (!seen.has(k)) {
+                    rankingState.items.push(it);
+                    seen.add(k);
+                }
             }
+            rankingState.start += 20;
+            rankingState.sourceLabel = fetched.rankingSource === 'vod_fallback' ? '影視站片單（備援）' : '豆瓣影視';
+            rankingState.updatedAt = Date.now();
         }
-        rankingState.start += 20;
         rankingState.loading = false;
 
         const grid = document.getElementById('v2RankingGrid');
         const countEl = document.getElementById('v2RankingCount');
+        const metaEl = document.getElementById('v2RankingMeta');
         const noticeEl = document.getElementById('v2RankingNotice');
+
+        if (metaEl) {
+            if (rankingState.updatedAt) {
+                const d = new Date(rankingState.updatedAt);
+                const hh = String(d.getHours()).padStart(2, '0');
+                const mm = String(d.getMinutes()).padStart(2, '0');
+                metaEl.textContent = `資料來源：${rankingState.sourceLabel || '豆瓣影視'} · 更新時間：${hh}:${mm}`;
+            } else if (rankingState.errorType === 'disabled') {
+                metaEl.textContent = '資料來源：豆瓣推薦輔助已關閉';
+            } else if (rankingState.errorType === 'error') {
+                metaEl.textContent = '資料來源：讀取失敗';
+            }
+        }
+
         if (noticeEl) {
-            if (fetched.rankingSource === 'vod_fallback' && rankingState.items.length > 0) {
+            if (rankingState.errorType === 'error' && rankingState.items.length > 0) {
+                noticeEl.innerHTML = `讀取更多排行失敗：${esc(rankingState.errorMsg)} <button type="button" class="ml-2 underline text-amber-100 font-semibold" onclick="VantvApp.retryRankingLoad()">重試</button>`;
+                noticeEl.classList.remove('hidden');
+            } else if (fetched.rankingSource === 'vod_fallback' && rankingState.items.length > 0) {
                 noticeEl.textContent = `註：目前改用影視站片單作為備援資料（${fetched.rankingFallbackReason || '豆瓣暫無回應'}）。`;
                 noticeEl.classList.remove('hidden');
             } else if (!append) {
                 noticeEl.classList.add('hidden');
             }
         }
-        if (countEl) countEl.textContent = `Top ${rankingState.items.length}`;
-        if (loadMoreBtn) {
-            const added = rankingState.items.length - beforeLen;
-            if (fetched.rankingSource === 'vod_fallback') {
-                loadMoreBtn.textContent = '已顯示備援榜單';
-                loadMoreBtn.disabled = true;
-            } else if (append && added === 0) {
-                loadMoreBtn.textContent = '已顯示全部榜單';
-                loadMoreBtn.disabled = true;
+
+        if (countEl) {
+            if (rankingState.items.length === 0 && rankingState.errorType === 'disabled') {
+                countEl.textContent = '豆瓣輔助未開啟';
+            } else if (rankingState.items.length === 0 && rankingState.errorType === 'error') {
+                countEl.textContent = '讀取失敗';
             } else {
-                loadMoreBtn.textContent = fetched.length >= 10 ? '載入更多排行' : '已顯示全部榜單';
-                loadMoreBtn.disabled = fetched.length < 10;
+                countEl.textContent = `Top ${rankingState.items.length}`;
             }
         }
+
+        if (loadMoreBtn) {
+            const added = rankingState.items.length - beforeLen;
+            if (rankingState.items.length === 0 && (rankingState.errorType === 'disabled' || rankingState.errorType === 'error')) {
+                loadMoreBtn.classList.add('hidden');
+            } else {
+                loadMoreBtn.classList.remove('hidden');
+                if (rankingState.errorType === 'error') {
+                    loadMoreBtn.textContent = '讀取失敗，點此重試';
+                    loadMoreBtn.disabled = false;
+                } else if (fetched.rankingSource === 'vod_fallback') {
+                    loadMoreBtn.textContent = '已顯示備援榜單';
+                    loadMoreBtn.disabled = true;
+                } else if (append && added === 0) {
+                    loadMoreBtn.textContent = '已顯示全部榜單';
+                    loadMoreBtn.disabled = true;
+                } else {
+                    loadMoreBtn.textContent = fetched.length >= 10 ? '載入更多排行' : '已顯示全部榜單';
+                    loadMoreBtn.disabled = fetched.length < 10;
+                }
+            }
+        }
+
         if (grid) {
-            grid.innerHTML = rankingState.items.length > 0
-                ? rankingState.items.map((it, idx) => renderMediaCard(it, { rankIndex: idx + 1 })).join('')
-                : `<div class="v2-empty-state col-span-full">暫無排行榜資料</div>`;
+            if (rankingState.items.length > 0) {
+                grid.innerHTML = renderRankingItemsLayout(rankingState.items);
+            } else if (rankingState.errorType === 'disabled') {
+                grid.innerHTML = `
+                    <div class="v2-empty-state">
+                        <p class="text-base font-medium text-slate-200 mb-1">豆瓣推薦輔助尚未開啟</p>
+                        <p class="text-sm text-slate-400 mb-4">排行榜依賴豆瓣榜單資料，請先至設定頁開啟「豆瓣推薦資料輔助」。</p>
+                        <button type="button" class="v2-btn-primary" onclick="VantvApp.navigate('settings')">前往設定開啟</button>
+                    </div>
+                `;
+            } else if (rankingState.errorType === 'error') {
+                grid.innerHTML = `
+                    <div class="v2-empty-state">
+                        <p class="text-base font-medium text-red-300 mb-1">排行榜讀取失敗</p>
+                        <p class="text-sm text-slate-400 mb-4">${esc(rankingState.errorMsg || '無法取得豆瓣排行榜，請檢查網路或稍後重試。')}</p>
+                        <button type="button" class="v2-btn-primary" onclick="VantvApp.retryRankingLoad()">重試</button>
+                    </div>
+                `;
+            } else {
+                grid.innerHTML = `<div class="v2-empty-state">目前條件下暫無排行榜資料，請嘗試調整年份或分類。</div>`;
+            }
         }
     }
 
@@ -3396,6 +3574,7 @@
         setRankingTab,
         setRankingYear,
         loadMoreRanking,
+        retryRankingLoad: () => loadRankingView(rankingState.items.length > 0),
         setMyListTab,
         renderMyListView,
         isDownloadsPage,
