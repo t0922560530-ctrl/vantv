@@ -38,7 +38,8 @@
         items: [],
         page: 1,
         start: 0,
-        platform: '', // '' | netflix | iqiyi | tencent | youku | mango | disney | bilibili
+        seq: 0,
+        platform: '', // '' | netflix | iqiyi | tencent | youku | mango | disney
         country: '',
         year: '',
         genre: '',
@@ -1200,14 +1201,21 @@
 
     async function loadSeriesView(append = false) {
         if (!append) {
+            seriesState.seq = (seriesState.seq || 0) + 1;
             renderSeriesShell();
             seriesState.page = 1;
             seriesState.start = 0;
             seriesState.items = [];
+        } else if (seriesState.loading) {
+            return;
         }
+        const seq = seriesState.seq;
         seriesState.loading = true;
         const loadMoreBtn = document.getElementById('v2SeriesLoadMore');
-        if (loadMoreBtn) loadMoreBtn.textContent = '載入中...';
+        if (loadMoreBtn) {
+            loadMoreBtn.textContent = '載入中...';
+            loadMoreBtn.disabled = true;
+        }
 
         const platforms = window.VantvData.SERIES_PLATFORMS || [];
         const platformCfg = platforms.find(p => p.slug === seriesState.platform);
@@ -1240,6 +1248,7 @@
                 genreHint: seriesState.genre,
                 platformHint: platformCfg.shortLabel
             });
+            if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
 
             if (!append && extraDouban.length < 10 && effectiveYearRange && !(yCfg && yCfg.range)) {
                 const broader = await window.VantvData.fetchDoubanFeed({
@@ -1254,6 +1263,7 @@
                     genreHint: seriesState.genre,
                     platformHint: platformCfg.shortLabel
                 });
+                if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
                 const seenT = new Set(extraDouban.map(x => x.title.toLowerCase()));
                 for (const b of broader) {
                     if (!seenT.has(b.title.toLowerCase())) {
@@ -1266,6 +1276,7 @@
         } else {
             const pagesToFetch = append ? [seriesState.page] : [1, 2];
             fetchedVod = await window.VantvData.fetchVodMultiPage({ mediaType: 'series', pages: pagesToFetch, maxSources: 2 });
+            if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
 
             const hasRichFilter = seriesState.country || seriesState.year || seriesState.genre || seriesState.minRating || seriesState.sort === 'rating';
             if (hasRichFilter && !append) {
@@ -1280,11 +1291,12 @@
                     countryHint: cCfg ? cCfg.name : '',
                     genreHint: seriesState.genre
                 });
+                if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
             }
             seriesState.page = append ? seriesState.page + 1 : 3;
         }
 
-        if (currentRoute.page !== 'series') return;
+        if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
 
         const dedup = new Map();
         for (const item of [...seriesState.items, ...fetchedVod, ...extraDouban]) {
@@ -1342,7 +1354,10 @@
         }
 
         if (countEl) countEl.textContent = `共 ${list.length} 部電視劇`;
-        if (loadMoreBtn) loadMoreBtn.textContent = '載入更多電視劇';
+        if (loadMoreBtn) {
+            loadMoreBtn.textContent = '載入更多電視劇';
+            loadMoreBtn.disabled = false;
+        }
 
         grid.innerHTML = list.length > 0
             ? list.map(i => renderMediaCard(i, { showSeriesStatus: true })).join('')
