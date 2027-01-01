@@ -177,10 +177,13 @@
         if (/纪录|記錄|记录|紀錄/.test(tn) || /纪录片|紀錄片/.test(vc)) {
             return 'documentary';
         }
+        if (/综艺|綜藝|真人秀|脱口秀|脫口秀/.test(tn) || /综艺|綜藝|真人秀|脱口秀|脫口秀/.test(vc) || Number(typeId1) === 3 || Number(typeId) === 3) {
+            return 'variety';
+        }
         if (/动漫|動漫|动画|動畫|番剧|番劇|少儿/.test(tn) || Number(typeId1) === 4 || Number(typeId) === 4) {
             return 'anime';
         }
-        if (/剧|劇|连续|連續|综艺|綜藝|短剧|短劇/.test(tn) || Number(typeId1) === 2 || Number(typeId) === 2) {
+        if (/剧|劇|连续|連續|短剧|短劇/.test(tn) || Number(typeId1) === 2 || Number(typeId) === 2) {
             return 'series';
         }
         if (/电影|電影|片$/.test(tn) || Number(typeId1) === 1 || Number(typeId) === 1) {
@@ -438,8 +441,8 @@
         try {
             const data = await httpGetJson(`${source.api}/api.php/provide/vod/?ac=list`, {}, 8);
             const classes = Array.isArray(data.class) ? data.class : [];
-            const leafBuckets = { movie: [], series: [], anime: [], documentary: [] };
-            const parentFallbacks = { movie: [], series: [], anime: [], documentary: [] };
+            const leafBuckets = { movie: [], series: [], anime: [], documentary: [], variety: [] };
+            const parentFallbacks = { movie: [], series: [], anime: [], documentary: [], variety: [] };
             const shortDramaMap = {
                 all: [],
                 reversal: [],
@@ -458,7 +461,7 @@
             }
 
             // Determine top-level parent IDs by name
-            let movieParentId = 1, seriesParentId = 2, animeParentId = 4, shortDramaParentId = -1;
+            let movieParentId = 1, seriesParentId = 2, varietyParentId = 3, animeParentId = 4, shortDramaParentId = -1;
             for (const c of classes) {
                 const pid = Number(c.type_pid || 0);
                 const id = Number(c.type_id);
@@ -466,6 +469,7 @@
                 if (pid === 0) {
                     if (/电影|電影/.test(name)) movieParentId = id;
                     else if (/连续|連續|电视|電視/.test(name)) seriesParentId = id;
+                    else if (/综艺|綜藝/.test(name)) varietyParentId = id;
                     else if (/动漫|動漫|动画|動畫/.test(name)) animeParentId = id;
                     else if (/短剧|短劇|爽文/.test(name)) shortDramaParentId = id;
                 }
@@ -501,6 +505,10 @@
 
                 if (/纪录|記錄|记录|紀錄/.test(name)) {
                     leafBuckets.documentary.push({ id, name, priority: 10 });
+                } else if (/综艺|綜藝/.test(name) || pid === varietyParentId) {
+                    const target = isContainerParent ? parentFallbacks.variety : leafBuckets.variety;
+                    const prio = /大陆|大陸|国产|國產/.test(name) ? 10 : (/港台|台湾|台灣/.test(name) ? 9 : (/日韩|日韓|韩国|韓國|日本/.test(name) ? 8 : (/欧美|歐美/.test(name) ? 7 : 5)));
+                    target.push({ id, name, priority: prio });
                 } else if (/动漫|動漫|动画|動畫|番剧|番劇/.test(name) || pid === animeParentId) {
                     const target = isContainerParent ? parentFallbacks.anime : leafBuckets.anime;
                     const prio = /日韩|日韓|日本/.test(name) ? 10 : (/国产|國產|大陆|大陸/.test(name) ? 9 : (/欧美|歐美/.test(name) ? 8 : 5));
@@ -526,6 +534,7 @@
                 series: finalize(leafBuckets.series, parentFallbacks.series),
                 anime: finalize(leafBuckets.anime, parentFallbacks.anime),
                 documentary: finalize(leafBuckets.documentary, parentFallbacks.documentary),
+                variety: finalize(leafBuckets.variety, parentFallbacks.variety),
                 shortdrama: shortDramaMap
             };
 
@@ -534,7 +543,7 @@
         } catch (e) {
             console.warn(`[VantvData] Category fetch failed for ${source.code}:`, e.message);
             return {
-                movie: [], series: [], anime: [], documentary: [],
+                movie: [], series: [], anime: [], documentary: [], variety: [],
                 shortdrama: { all: [], reversal: [], modern: [], costume: [], romance: [], suspense: [], timeshift: [] }
             };
         }
@@ -621,7 +630,7 @@
                 const cats = await getSourceCategories(src);
                 const bucket = cats[mediaType] || [];
                 // Query top leaf child categories in parallel (e.g., 5 movie genres, 5 series regions, 3 anime subcats)
-                const maxCats = mediaType === 'movie' ? 5 : (mediaType === 'series' ? 5 : (mediaType === 'anime' ? 3 : 2));
+                const maxCats = mediaType === 'movie' ? 5 : (mediaType === 'series' ? 5 : (mediaType === 'variety' ? 4 : (mediaType === 'anime' ? 3 : 2)));
                 const targetIds = bucket.slice(0, maxCats);
 
                 if (targetIds.length === 0) {

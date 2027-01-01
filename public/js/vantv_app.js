@@ -74,6 +74,16 @@
         loading: false
     };
 
+    const varietyState = {
+        items: [],
+        page: 1,
+        country: '',
+        year: '',
+        sort: 'published_at',
+        loading: false,
+        seq: 0
+    };
+
     const countryState = {
         slug: 'japan',
         mediaType: 'all', // all | movie | series | anime
@@ -160,6 +170,7 @@
             case 'movies': base = '/movies'; break;
             case 'series': base = '/series'; break;
             case 'shortdrama': base = '/shortdrama'; break;
+            case 'variety': base = '/variety'; break;
             case 'anime': base = '/anime'; break;
             case 'documentary': base = '/documentary'; break;
             case 'country': base = param ? `/country/${encodeURIComponent(param)}` : '/country'; break;
@@ -205,6 +216,7 @@
                 movies: { page: 'movies', param: '' },
                 series: { page: 'series', param: '' },
                 shortdrama: { page: 'shortdrama', param: '' },
+                variety: { page: 'variety', param: '' },
                 mylist: { page: 'mylist', param: '' },
                 downloads: { page: 'downloads', param: '' }
             };
@@ -221,6 +233,7 @@
         if (clean === '/movies') return { page: 'movies', param: '', query };
         if (clean === '/series') return { page: 'series', param: '', query };
         if (clean === '/shortdrama') return { page: 'shortdrama', param: '', query };
+        if (clean === '/variety') return { page: 'variety', param: '', query };
         if (clean === '/anime') return { page: 'anime', param: '', query };
         if (clean === '/documentary') return { page: 'documentary', param: '', query };
         if (clean === '/country') return { page: 'country', param: '', query };
@@ -570,6 +583,15 @@
                     <div id="v2HomeShortDrama" class="v2-shelf">${renderSkeletonCards(8, true)}</div>
                 </section>
 
+                <!-- 5C. 綜藝專區 -->
+                <section class="v2-section">
+                    <div class="v2-section-header">
+                        <h2 class="v2-section-title">綜藝專區</h2>
+                        <button type="button" class="v2-more-link" onclick="VantvApp.navigate('variety')">全部綜藝 →</button>
+                    </div>
+                    <div id="v2HomeVarietyShelf" class="v2-shelf">${renderSkeletonCards(8, true)}</div>
+                </section>
+
                 <!-- 6. 動漫專區 -->
                 <section class="v2-section">
                     <div class="v2-section-header">
@@ -790,13 +812,27 @@
         if (window.VantvData && typeof window.VantvData.fetchShortDramaFeed === 'function') {
             window.VantvData.fetchShortDramaFeed({ subTab: 'all', page: 1, maxSources: 2 }).then(sdItems => {
                 const sdEl = document.getElementById('v2HomeShortDrama');
-                if (!sdEl) return;
+                if (!sdEl || currentRoute.page !== 'home') return;
                 const list = (sdItems || []).slice(0, 18);
                 sdEl.innerHTML = list.length > 0
                     ? list.map(i => renderMediaCard(i, { isShelf: true, showSeriesStatus: true })).join('')
                     : `<div class="v2-empty-state w-full">暫無短劇資料，請點右上角「更新片單」重試</div>`;
             }).catch(() => {});
         }
+
+        // 4C) 綜藝專區（異步載入，不拖慢首頁主區塊）
+        window.VantvData.fetchVodFeed({ mediaType: 'variety', page: 1, maxSources: 2 }).then(async varItems => {
+            let list = window.VantvData.sortMediaItems(varItems || [], 'published_at').slice(0, 16);
+            if (list.length < 4) {
+                const doubanVar = await window.VantvData.fetchDoubanFeed({ tags: '综艺', sort: 'T', mediaTypeHint: 'variety' });
+                list = [...list, ...doubanVar].slice(0, 16);
+            }
+            const varEl = document.getElementById('v2HomeVarietyShelf');
+            if (!varEl || currentRoute.page !== 'home') return;
+            varEl.innerHTML = list.length > 0
+                ? list.map(i => renderMediaCard(i, { isShelf: true, showPublishDate: true })).join('')
+                : `<div class="v2-empty-state w-full">暫無綜藝資料</div>`;
+        }).catch(() => {});
 
         // 5) 動漫專區
         switchHomeAnimeTab(homeState.animeTab);
@@ -1634,6 +1670,141 @@
     }
 
     // =========================================================================
+    // 4B. VARIETY PAGE (/variety) — 綜藝專區
+    // =========================================================================
+    function renderVarietyShell() {
+        const root = document.getElementById('v2AppRoot');
+        if (!root) return;
+        root.innerHTML = `
+            <div class="v2-container py-6">
+                <div class="v2-section-header">
+                    <h1 class="v2-section-title" style="font-size:22px;">綜藝專區</h1>
+                    <span id="v2VarietyCount" class="text-xs text-slate-400">載入中...</span>
+                </div>
+
+                <div class="v2-filter-panel">
+                    <div class="v2-filter-row">
+                        <span class="v2-filter-label">國家地區</span>
+                        <select class="v2-select" onchange="VantvApp.updateVarietyFilter('country', this.value)">
+                            <option value="">全部國家</option>
+                            ${window.VantvData.COUNTRIES.map(c => `<option value="${c.slug}" ${varietyState.country === c.slug ? 'selected' : ''}>${c.flag} ${esc(c.name)}</option>`).join('')}
+                        </select>
+
+                        <span class="v2-filter-label">年份</span>
+                        <select class="v2-select" onchange="VantvApp.updateVarietyFilter('year', this.value)">
+                            ${window.VantvData.YEAR_OPTIONS.map(y => `<option value="${y.value}" ${varietyState.year === y.value ? 'selected' : ''}>${esc(y.label)}</option>`).join('')}
+                        </select>
+
+                        <span class="v2-filter-label">排序方式</span>
+                        <select class="v2-select" onchange="VantvApp.updateVarietyFilter('sort', this.value)">
+                            <option value="published_at" ${varietyState.sort === 'published_at' ? 'selected' : ''}>最新上架</option>
+                            <option value="release_date" ${varietyState.sort === 'release_date' ? 'selected' : ''}>最新上映</option>
+                            <option value="rating" ${varietyState.sort === 'rating' ? 'selected' : ''}>評分最高</option>
+                        </select>
+
+                        <button type="button" class="v2-tab" onclick="VantvApp.resetVarietyFilters()">清除篩選</button>
+                    </div>
+                </div>
+
+                <div id="v2VarietyGrid" class="v2-poster-grid">${renderSkeletonCards(12)}</div>
+                <div class="mt-6 text-center">
+                    <button id="v2VarietyLoadMore" type="button" class="v2-btn-secondary" onclick="VantvApp.loadMoreVariety()">載入更多綜藝</button>
+                </div>
+            </div>
+        `;
+    }
+
+    async function loadVarietyView(append = false) {
+        if (!append) {
+            varietyState.seq = (varietyState.seq || 0) + 1;
+            renderVarietyShell();
+            varietyState.page = 1;
+            varietyState.items = [];
+        } else if (varietyState.loading) {
+            return;
+        }
+        const seq = varietyState.seq;
+        varietyState.loading = true;
+        const loadMoreBtn = document.getElementById('v2VarietyLoadMore');
+        if (loadMoreBtn) {
+            loadMoreBtn.textContent = '載入中...';
+            loadMoreBtn.disabled = true;
+        }
+
+        const cCfg = window.VantvData.COUNTRIES.find(c => c.slug === varietyState.country);
+        const yCfg = window.VantvData.YEAR_OPTIONS.find(y => y.value === varietyState.year);
+        const pagesToFetch = append ? [varietyState.page] : [1, 2];
+
+        const vodItems = await window.VantvData.fetchVodMultiPage({ mediaType: 'variety', pages: pagesToFetch, maxSources: 2 });
+        if (seq !== varietyState.seq || currentRoute.page !== 'variety') return;
+
+        let doubanItems = [];
+        if (!append && (varietyState.country || varietyState.year || varietyState.sort === 'rating' || vodItems.length < 8)) {
+            const dSort = varietyState.sort === 'rating' ? 'S' : (varietyState.sort === 'release_date' ? 'R' : 'T');
+            doubanItems = await window.VantvData.fetchDoubanFeed({
+                tags: '综艺',
+                countries: cCfg ? cCfg.doubanCountry : '',
+                year_range: yCfg && yCfg.range ? yCfg.range : '',
+                sort: dSort,
+                mediaTypeHint: 'variety',
+                countryHint: cCfg ? cCfg.name : ''
+            });
+            if (seq !== varietyState.seq || currentRoute.page !== 'variety') return;
+        }
+
+        const dedup = new Map();
+        for (const it of [...varietyState.items, ...vodItems, ...doubanItems]) {
+            if (it.media_type !== 'variety') continue;
+            const k = (it.title || '').toLowerCase();
+            if (!dedup.has(k) || (dedup.get(k).provider === 'douban' && it.provider === 'vod')) {
+                dedup.set(k, it);
+            }
+        }
+        varietyState.items = Array.from(dedup.values());
+        varietyState.page = append ? varietyState.page + 1 : 3;
+        varietyState.loading = false;
+
+        renderVarietyGrid();
+    }
+
+    function renderVarietyGrid() {
+        const grid = document.getElementById('v2VarietyGrid');
+        const countEl = document.getElementById('v2VarietyCount');
+        const loadMoreBtn = document.getElementById('v2VarietyLoadMore');
+        if (!grid) return;
+
+        let list = varietyState.items.filter(item => {
+            if (item.media_type !== 'variety') return false;
+            if (!window.VantvData.matchesCountry(item, varietyState.country)) return false;
+            if (!window.VantvData.matchesYear(item, varietyState.year)) return false;
+            return true;
+        });
+
+        list = window.VantvData.sortMediaItems(list, varietyState.sort);
+        if (countEl) countEl.textContent = `共 ${list.length} 部綜藝`;
+        if (loadMoreBtn) {
+            loadMoreBtn.textContent = '載入更多綜藝';
+            loadMoreBtn.disabled = false;
+        }
+
+        grid.innerHTML = list.length > 0
+            ? list.map(i => renderMediaCard(i, { showPublishDate: varietyState.sort === 'published_at' })).join('')
+            : `<div class="v2-empty-state col-span-full">目前篩選條件下沒有符合的綜藝節目，請嘗試放寬條件或點「載入更多綜藝」。</div>`;
+    }
+
+    function updateVarietyFilter(key, val) {
+        varietyState[key] = val;
+        loadVarietyView(false);
+    }
+
+    function resetVarietyFilters() {
+        varietyState.country = '';
+        varietyState.year = '';
+        varietyState.sort = 'published_at';
+        loadVarietyView(false);
+    }
+
+    // =========================================================================
     // 5. COUNTRY SYSTEM (/country and /country/:slug)
     // =========================================================================
     async function loadCountryView(slug) {
@@ -1688,6 +1859,7 @@
                             <button type="button" class="v2-tab ${countryState.mediaType === 'all' ? 'active' : ''}" onclick="VantvApp.updateCountryFilter('mediaType', 'all')">全部作品</button>
                             <button type="button" class="v2-tab ${countryState.mediaType === 'movie' ? 'active' : ''}" onclick="VantvApp.updateCountryFilter('mediaType', 'movie')">電影</button>
                             <button type="button" class="v2-tab ${countryState.mediaType === 'series' ? 'active' : ''}" onclick="VantvApp.updateCountryFilter('mediaType', 'series')">電視劇</button>
+                            <button type="button" class="v2-tab ${countryState.mediaType === 'variety' ? 'active' : ''}" onclick="VantvApp.updateCountryFilter('mediaType', 'variety')">綜藝</button>
                             <button type="button" class="v2-tab ${countryState.mediaType === 'anime' ? 'active' : ''}" onclick="VantvApp.updateCountryFilter('mediaType', 'anime')">動漫</button>
                         </div>
                     </div>
@@ -1721,7 +1893,7 @@
         const vodType = countryState.mediaType === 'all' ? 'all' : countryState.mediaType;
         const yCfg = window.VantvData.YEAR_OPTIONS.find(y => y.value === countryState.year);
         const gCfg = window.VantvData.GENRE_LIST.find(g => g.label === countryState.genre);
-        const doubanTagMap = { all: '', movie: '电影', series: '电视剧', anime: '动画' };
+        const doubanTagMap = { all: '', movie: '电影', series: '电视剧', variety: '综艺', anime: '动画' };
         const dSort = countryState.sort === 'rating' ? 'S' : 'R';
 
         const [vodItems, doubanItems] = await Promise.all([
@@ -2572,6 +2744,7 @@
                             <button type="button" class="v2-tab ${searchState.type === '' ? 'active' : ''}" onclick="VantvApp.updateSearchFilter('type', '')">全部</button>
                             <button type="button" class="v2-tab ${searchState.type === 'movie' ? 'active' : ''}" onclick="VantvApp.updateSearchFilter('type', 'movie')">電影</button>
                             <button type="button" class="v2-tab ${searchState.type === 'series' ? 'active' : ''}" onclick="VantvApp.updateSearchFilter('type', 'series')">電視劇</button>
+                            <button type="button" class="v2-tab ${searchState.type === 'variety' ? 'active' : ''}" onclick="VantvApp.updateSearchFilter('type', 'variety')">綜藝</button>
                             <button type="button" class="v2-tab ${searchState.type === 'anime' ? 'active' : ''}" onclick="VantvApp.updateSearchFilter('type', 'anime')">動漫</button>
                             <button type="button" class="v2-tab ${searchState.type === 'documentary' ? 'active' : ''}" onclick="VantvApp.updateSearchFilter('type', 'documentary')">紀錄片</button>
                         </div>
@@ -2737,7 +2910,7 @@
                 const yCfg = window.VantvData.YEAR_OPTIONS.find(y => y.value === effectiveYear);
                 const cCfg = window.VantvData.COUNTRIES.find(c => c.slug === searchState.country);
                 const gCfg = window.VantvData.GENRE_LIST.find(g => g.label === searchState.genre);
-                const dTagMap = { '': '', movie: '电影', series: '电视剧', anime: '动画', documentary: '纪录片' };
+                const dTagMap = { '': '', movie: '电影', series: '电视剧', variety: '综艺', anime: '动画', documentary: '纪录片' };
                 const dSort = searchState.sort === 'rating' ? 'S' : (searchState.sort === 'view_count' ? 'T' : 'R');
 
                 const pagesToFetch = append ? [searchState.page] : [1, 2];
@@ -2939,6 +3112,10 @@
                 document.title = '紅果短劇專區 - VANTV';
                 loadShortDramaView(false);
                 break;
+            case 'variety':
+                document.title = '綜藝專區 - VANTV';
+                loadVarietyView(false);
+                break;
             case 'anime':
                 document.title = '動漫專區 - VANTV';
                 loadAnimeView(false);
@@ -3123,6 +3300,7 @@
                 movies: ['movies', ''],
                 series: ['series', ''],
                 shortdrama: ['shortdrama', ''],
+                variety: ['variety', ''],
                 anime: ['anime', ''],
                 documentary: ['documentary', ''],
                 country: ['country', ''],
@@ -3207,6 +3385,9 @@
         setShortDramaTab,
         loadShortDramaView,
         filterShortDrama,
+        updateVarietyFilter,
+        resetVarietyFilters,
+        loadMoreVariety: () => loadVarietyView(true),
         setAnimeTab,
         loadAnimeView,
         loadDocumentaryView,
