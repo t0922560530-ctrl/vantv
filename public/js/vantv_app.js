@@ -2779,11 +2779,14 @@
                 document.title = '電影 - VANTV';
                 loadMoviesView(false);
                 break;
-            case 'series':
+            case 'series': {
                 document.title = '電視劇 - VANTV';
-                seriesState.platform = typeof route.query.platform === 'string' ? route.query.platform : '';
+                const reqPlatform = typeof route.query.platform === 'string' ? route.query.platform : '';
+                const validPlatforms = (window.VantvData.SERIES_PLATFORMS || []).map(p => p.slug);
+                seriesState.platform = validPlatforms.includes(reqPlatform) ? reqPlatform : '';
                 loadSeriesView(false);
                 break;
+            }
             case 'shortdrama':
                 document.title = '紅果短劇專區 - VANTV';
                 loadShortDramaView(false);

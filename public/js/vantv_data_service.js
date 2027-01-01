@@ -59,8 +59,7 @@
         { slug: 'tencent', label: '騰訊視頻', shortLabel: '騰訊視頻', doubanTag: '腾讯视频' },
         { slug: 'youku', label: '優酷', shortLabel: '優酷', doubanTag: '优酷' },
         { slug: 'mango', label: '芒果TV', shortLabel: '芒果TV', doubanTag: '芒果TV' },
-        { slug: 'disney', label: 'Disney+', shortLabel: 'Disney+', doubanTag: 'Disney+' },
-        { slug: 'bilibili', label: 'B站', shortLabel: 'B站', doubanTag: 'bilibili' }
+        { slug: 'disney', label: 'Disney+', shortLabel: 'Disney+', doubanTag: 'Disney+' }
     ];
 
     const RANKING_TYPES = [
