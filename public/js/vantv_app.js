@@ -13,7 +13,8 @@
         loaded: false,
         animeTab: 'anime_movie', // anime_movie | anime_series | latest | hot
         rankingType: 'all', // all | movie | series | anime | documentary | variety
-        rankingTab: 'weekly_hot', // weekly_hot | top_rated | most_viewed
+        rankingTab: 'weekly_hot', // weekly_hot | top_rated
+        rankingSeq: 0,
         vodPool: [],
         moviePool: [],
         seriesPool: [],
@@ -86,9 +87,10 @@
 
     const rankingState = {
         mediaType: 'all', // all | movie | series | anime | documentary | variety
-        tab: 'weekly_hot', // weekly_hot | top_rated | most_viewed
-        year: '', // '' means smart recency (current year for weekly_hot)
+        tab: 'weekly_hot', // weekly_hot | top_rated
+        year: '', // '' means smart recency
         start: 0,
+        seq: 0,
         items: [],
         loading: false
     };
@@ -873,6 +875,8 @@
 
     async function switchHomeRankingTab(tab) {
         homeState.rankingTab = tab;
+        homeState.rankingSeq = (homeState.rankingSeq || 0) + 1;
+        const seq = homeState.rankingSeq;
         const tabsEl = document.getElementById('v2HomeRankingTabs');
         if (tabsEl) {
             const keys = ['weekly_hot', 'top_rated', 'most_viewed'];
@@ -883,7 +887,7 @@
 
         shelf.innerHTML = renderSkeletonCards(8, true);
         const items = await fetchRankingItems(tab, homeState.rankingType || 'all', 0);
-        if (currentRoute.page !== 'home') return;
+        if (seq !== homeState.rankingSeq || currentRoute.page !== 'home') return;
 
         shelf.innerHTML = items.length > 0
             ? items.slice(0, 14).map((i, idx) => renderMediaCard(i, { isShelf: true, rankIndex: idx + 1 })).join('')
@@ -1775,6 +1779,7 @@
             : (rankingState.tab === 'most_viewed' ? `預設（${currentYear - 1}-${currentYear} 近期熱播）` : '全部年份');
 
         if (!append) {
+            rankingState.seq = (rankingState.seq || 0) + 1;
             rankingState.start = 0;
             rankingState.items = [];
             root.innerHTML = `
@@ -1817,14 +1822,20 @@
                     </div>
                 </div>
             `;
+        } else if (rankingState.loading) {
+            return;
         }
 
+        const seq = rankingState.seq;
         rankingState.loading = true;
         const loadMoreBtn = document.getElementById('v2RankingLoadMore');
-        if (loadMoreBtn) loadMoreBtn.textContent = '載入中...';
+        if (loadMoreBtn) {
+            loadMoreBtn.textContent = '載入中...';
+            loadMoreBtn.disabled = true;
+        }
 
         const fetched = await fetchRankingItems(rankingState.tab, rankingState.mediaType || 'all', rankingState.start, rankingState.year || '');
-        if (currentRoute.page !== 'ranking') return;
+        if (seq !== rankingState.seq || currentRoute.page !== 'ranking') return;
 
         const beforeLen = rankingState.items.length;
         const seen = new Set(rankingState.items.map(x => x.title.toLowerCase()));
