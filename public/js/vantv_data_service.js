@@ -679,7 +679,7 @@
         return Array.from(dedup.values());
     }
 
-    async function fetchDoubanFeed({ tags = '', genres = '', countries = '', year_range = '', sort = 'T', start = 0, mediaTypeHint = 'movie', countryHint = '', genreHint = '', platformHint = '' } = {}) {
+    async function fetchDoubanFeed({ tags = '', genres = '', countries = '', year_range = '', sort = 'T', range = '0,10', start = 0, mediaTypeHint = 'movie', countryHint = '', genreHint = '', platformHint = '' } = {}) {
         const withStatus = (arr, status, errorCode = '', errorMsg = '') => {
             arr.doubanStatus = status;
             arr.doubanError = errorCode;
@@ -699,7 +699,7 @@
                 countries,
                 year_range,
                 sort,
-                range: '0,10',
+                range: range || '0,10',
                 start: String(start || 0)
             });
             if (data && data.error) {

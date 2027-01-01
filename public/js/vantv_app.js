@@ -1178,9 +1178,16 @@
                     <div class="v2-filter-row">
                         <span class="v2-filter-label">播出狀態</span>
                         <div class="v2-tabs">
-                            <button type="button" class="v2-tab ${seriesState.seriesStatus === '' ? 'active' : ''}" onclick="VantvApp.updateSeriesFilter('seriesStatus', '')">全部</button>
-                            <button type="button" class="v2-tab ${seriesState.seriesStatus === 'ongoing' ? 'active' : ''}" onclick="VantvApp.updateSeriesFilter('seriesStatus', 'ongoing')">連載中</button>
-                            <button type="button" class="v2-tab ${seriesState.seriesStatus === 'completed' ? 'active' : ''}" onclick="VantvApp.updateSeriesFilter('seriesStatus', 'completed')">已完結</button>
+                            ${seriesState.platform ? `
+                                <button type="button" class="v2-tab opacity-45 cursor-not-allowed" disabled title="豆瓣平台清單未提供播出狀態">全部</button>
+                                <button type="button" class="v2-tab opacity-45 cursor-not-allowed" disabled title="豆瓣平台清單未提供播出狀態">連載中</button>
+                                <button type="button" class="v2-tab opacity-45 cursor-not-allowed" disabled title="豆瓣平台清單未提供播出狀態">已完結</button>
+                                <span class="text-xs text-slate-400 self-center ml-1">（平台模式不支援播出狀態篩選）</span>
+                            ` : `
+                                <button type="button" class="v2-tab ${seriesState.seriesStatus === '' ? 'active' : ''}" onclick="VantvApp.updateSeriesFilter('seriesStatus', '')">全部</button>
+                                <button type="button" class="v2-tab ${seriesState.seriesStatus === 'ongoing' ? 'active' : ''}" onclick="VantvApp.updateSeriesFilter('seriesStatus', 'ongoing')">連載中</button>
+                                <button type="button" class="v2-tab ${seriesState.seriesStatus === 'completed' ? 'active' : ''}" onclick="VantvApp.updateSeriesFilter('seriesStatus', 'completed')">已完結</button>
+                            `}
                         </div>
 
                         <span class="v2-filter-label ml-auto">排序方式</span>
@@ -1213,6 +1220,7 @@
 
     function syncSeriesSortForMode() {
         if (seriesState.platform) {
+            seriesState.seriesStatus = '';
             if (!['popular', 'rating', 'release_date'].includes(seriesState.sort)) {
                 seriesState.sort = 'popular';
             }
@@ -1251,6 +1259,7 @@
         const cCfg = window.VantvData.COUNTRIES.find(c => c.slug === seriesState.country);
         const yCfg = window.VantvData.YEAR_OPTIONS.find(y => y.value === seriesState.year);
         const gCfg = window.VantvData.GENRE_LIST.find(g => g.label === seriesState.genre);
+        const ratingRange = seriesState.minRating ? `${seriesState.minRating},10` : '0,10';
 
         let fetchedVod = [];
         let extraDouban = [];
@@ -1268,6 +1277,7 @@
                 year_range: yearRange,
                 genres: gCfg ? gCfg.match[0] : '',
                 sort: dSort,
+                range: ratingRange,
                 start: startOffset,
                 mediaTypeHint: 'series',
                 countryHint: cCfg ? cCfg.name : '',
@@ -1346,6 +1356,7 @@
                     year_range: yCfg && yCfg.range ? yCfg.range : '',
                     genres: gCfg ? gCfg.match[0] : '',
                     sort: dSort,
+                    range: ratingRange,
                     mediaTypeHint: 'series',
                     countryHint: cCfg ? cCfg.name : '',
                     genreHint: seriesState.genre
@@ -1378,20 +1389,14 @@
         const noticeEl = document.getElementById('v2SeriesNotice');
         if (!grid) return;
 
-        const hasUnknownStatusInPlatform = !!(seriesState.platform && seriesState.seriesStatus && seriesState.items.some(it => it.provider === 'douban' && !it.series_status));
-
         let list = seriesState.items.filter(item => {
             if (item.media_type !== 'series') return false;
             if (!window.VantvData.matchesCountry(item, seriesState.country)) return false;
             if (!window.VantvData.matchesYear(item, seriesState.year)) return false;
             if (!window.VantvData.matchesGenre(item, seriesState.genre)) return false;
             if (seriesState.minRating && (!item.rating || item.rating < parseFloat(seriesState.minRating))) return false;
-            if (seriesState.seriesStatus) {
-                if (item.series_status) {
-                    if (item.series_status !== seriesState.seriesStatus) return false;
-                } else if (!seriesState.platform) {
-                    return false;
-                }
+            if (!seriesState.platform && seriesState.seriesStatus) {
+                if (!item.series_status || item.series_status !== seriesState.seriesStatus) return false;
             }
             return true;
         });
@@ -1404,11 +1409,6 @@
         if (noticeEl) {
             if (seriesState.errorType === 'error' && list.length > 0) {
                 noticeEl.innerHTML = `讀取更多資料失敗：${esc(seriesState.errorMsg || '請稍後重試')} <button type="button" class="ml-2 underline text-sky-300 font-semibold" onclick="VantvApp.retrySeriesLoad()">重試</button>`;
-                noticeEl.classList.remove('hidden');
-            } else if (hasUnknownStatusInPlatform && list.length > 0) {
-                const platforms = window.VantvData.SERIES_PLATFORMS || [];
-                const pCfg = platforms.find(p => p.slug === seriesState.platform);
-                noticeEl.textContent = `提示：「${pCfg ? pCfg.label : seriesState.platform}」平台目錄未預先提供連載／已完結標記，已顯示全部符合條件的劇集，點開影片即可查看最新集數。`;
                 noticeEl.classList.remove('hidden');
             } else {
                 noticeEl.classList.add('hidden');
