@@ -38,6 +38,10 @@
         items: [],
         page: 1,
         start: 0,
+        recentStart: 0,
+        recentDone: false,
+        allStart: 0,
+        allDone: false,
         seq: 0,
         platform: '', // '' | netflix | iqiyi | tencent | youku | mango | disney
         country: '',
@@ -1205,6 +1209,10 @@
             renderSeriesShell();
             seriesState.page = 1;
             seriesState.start = 0;
+            seriesState.recentStart = 0;
+            seriesState.recentDone = false;
+            seriesState.allStart = 0;
+            seriesState.allDone = false;
             seriesState.items = [];
         } else if (seriesState.loading) {
             return;
@@ -1228,51 +1236,67 @@
 
         if (platformCfg && platformCfg.doubanTag) {
             const currentYear = new Date().getFullYear();
-            const isRecentSort = seriesState.sort === 'latest_episode_at' || seriesState.sort === 'published_at';
+            const isRecentSort = seriesState.sort === 'latest_episode_at' || seriesState.sort === 'published_at' || seriesState.sort === 'view_count';
             const dSort = seriesState.sort === 'rating'
                 ? 'S'
                 : (seriesState.sort === 'release_date' ? 'R' : 'T');
-            const effectiveYearRange = (yCfg && yCfg.range)
-                ? yCfg.range
-                : (isRecentSort && !append ? `${currentYear - 1},${currentYear}` : '');
-
-            extraDouban = await window.VantvData.fetchDoubanFeed({
+            const useTwoStage = !(yCfg && yCfg.range) && isRecentSort;
+            const fetchPlatformBatch = (yearRange, startOffset) => window.VantvData.fetchDoubanFeed({
                 tags: `电视剧,${platformCfg.doubanTag}`,
                 countries: cCfg ? cCfg.doubanCountry : '',
-                year_range: effectiveYearRange,
+                year_range: yearRange,
                 genres: gCfg ? gCfg.match[0] : '',
                 sort: dSort,
-                start: seriesState.start,
+                start: startOffset,
                 mediaTypeHint: 'series',
                 countryHint: cCfg ? cCfg.name : '',
                 genreHint: seriesState.genre,
                 platformHint: platformCfg.shortLabel
             });
-            if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
 
-            if (!append && extraDouban.length < 10 && effectiveYearRange && !(yCfg && yCfg.range)) {
-                const broader = await window.VantvData.fetchDoubanFeed({
-                    tags: `电视剧,${platformCfg.doubanTag}`,
-                    countries: cCfg ? cCfg.doubanCountry : '',
-                    year_range: '',
-                    genres: gCfg ? gCfg.match[0] : '',
-                    sort: dSort,
-                    start: 0,
-                    mediaTypeHint: 'series',
-                    countryHint: cCfg ? cCfg.name : '',
-                    genreHint: seriesState.genre,
-                    platformHint: platformCfg.shortLabel
-                });
-                if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
-                const seenT = new Set(extraDouban.map(x => x.title.toLowerCase()));
-                for (const b of broader) {
-                    if (!seenT.has(b.title.toLowerCase())) {
-                        extraDouban.push(b);
-                        seenT.add(b.title.toLowerCase());
+            if (useTwoStage) {
+                const recentRange = `${currentYear - 1},${currentYear}`;
+                if (!seriesState.recentDone) {
+                    const recentBatch = await fetchPlatformBatch(recentRange, seriesState.recentStart);
+                    if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
+                    seriesState.recentStart += 20;
+                    if (recentBatch.length < 20) {
+                        seriesState.recentDone = true;
                     }
+                    extraDouban = [...recentBatch];
+
+                    // 第一頁不足 10 筆時先補全部年份第一批，並把該段起點移至 20
+                    if (!append && recentBatch.length < 10) {
+                        const broader = await fetchPlatformBatch('', seriesState.allStart);
+                        if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
+                        seriesState.allStart += 20;
+                        if (broader.length < 20) {
+                            seriesState.allDone = true;
+                        }
+                        extraDouban.push(...broader);
+                    }
+                } else if (!seriesState.allDone) {
+                    const allBatch = await fetchPlatformBatch('', seriesState.allStart);
+                    if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
+                    seriesState.allStart += 20;
+                    if (allBatch.length < 20) {
+                        seriesState.allDone = true;
+                    }
+                    extraDouban = [...allBatch];
+                }
+            } else {
+                seriesState.recentDone = true;
+                if (!seriesState.allDone) {
+                    const singleBatch = await fetchPlatformBatch(yCfg && yCfg.range ? yCfg.range : '', seriesState.allStart);
+                    if (seq !== seriesState.seq || currentRoute.page !== 'series') return;
+                    seriesState.allStart += 20;
+                    if (singleBatch.length < 20) {
+                        seriesState.allDone = true;
+                    }
+                    extraDouban = [...singleBatch];
                 }
             }
-            seriesState.start += 20;
+            seriesState.start = seriesState.allStart;
         } else {
             const pagesToFetch = append ? [seriesState.page] : [1, 2];
             fetchedVod = await window.VantvData.fetchVodMultiPage({ mediaType: 'series', pages: pagesToFetch, maxSources: 2 });
@@ -1355,8 +1379,9 @@
 
         if (countEl) countEl.textContent = `共 ${list.length} 部電視劇`;
         if (loadMoreBtn) {
-            loadMoreBtn.textContent = '載入更多電視劇';
-            loadMoreBtn.disabled = false;
+            const isPlatformExhausted = !!(seriesState.platform && seriesState.recentDone && seriesState.allDone);
+            loadMoreBtn.textContent = isPlatformExhausted ? '已顯示全部電視劇' : '載入更多電視劇';
+            loadMoreBtn.disabled = isPlatformExhausted;
         }
 
         grid.innerHTML = list.length > 0
