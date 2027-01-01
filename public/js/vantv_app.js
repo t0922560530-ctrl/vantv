@@ -1183,11 +1183,17 @@
 
                         <span class="v2-filter-label ml-auto">排序方式</span>
                         <select class="v2-select" onchange="VantvApp.updateSeriesFilter('sort', this.value)">
-                            <option value="latest_episode_at" ${seriesState.sort === 'latest_episode_at' ? 'selected' : ''}>最新更新</option>
-                            <option value="published_at" ${seriesState.sort === 'published_at' ? 'selected' : ''}>最新上架</option>
-                            <option value="release_date" ${seriesState.sort === 'release_date' ? 'selected' : ''}>最新上映</option>
-                            <option value="rating" ${seriesState.sort === 'rating' ? 'selected' : ''}>評分最高</option>
-                            <option value="view_count" ${seriesState.sort === 'view_count' ? 'selected' : ''}>觀看次數最多</option>
+                            ${seriesState.platform ? `
+                                <option value="popular" ${seriesState.sort === 'popular' ? 'selected' : ''}>熱門</option>
+                                <option value="rating" ${seriesState.sort === 'rating' ? 'selected' : ''}>評分最高</option>
+                                <option value="release_date" ${seriesState.sort === 'release_date' ? 'selected' : ''}>最新上映</option>
+                            ` : `
+                                <option value="latest_episode_at" ${seriesState.sort === 'latest_episode_at' ? 'selected' : ''}>最新更新</option>
+                                <option value="published_at" ${seriesState.sort === 'published_at' ? 'selected' : ''}>最新上架</option>
+                                <option value="release_date" ${seriesState.sort === 'release_date' ? 'selected' : ''}>最新上映</option>
+                                <option value="rating" ${seriesState.sort === 'rating' ? 'selected' : ''}>評分最高</option>
+                                <option value="view_count" ${seriesState.sort === 'view_count' ? 'selected' : ''}>觀看次數最多</option>
+                            `}
                         </select>
 
                         <button type="button" class="v2-tab" onclick="VantvApp.resetSeriesFilters()">清除篩選</button>
@@ -1203,8 +1209,19 @@
         `;
     }
 
+    function syncSeriesSortForMode() {
+        if (seriesState.platform) {
+            if (!['popular', 'rating', 'release_date'].includes(seriesState.sort)) {
+                seriesState.sort = 'popular';
+            }
+        } else if (seriesState.sort === 'popular') {
+            seriesState.sort = 'latest_episode_at';
+        }
+    }
+
     async function loadSeriesView(append = false) {
         if (!append) {
+            syncSeriesSortForMode();
             seriesState.seq = (seriesState.seq || 0) + 1;
             renderSeriesShell();
             seriesState.page = 1;
@@ -1236,7 +1253,7 @@
 
         if (platformCfg && platformCfg.doubanTag) {
             const currentYear = new Date().getFullYear();
-            const isRecentSort = seriesState.sort === 'latest_episode_at' || seriesState.sort === 'published_at' || seriesState.sort === 'view_count';
+            const isRecentSort = seriesState.sort === 'popular';
             const dSort = seriesState.sort === 'rating'
                 ? 'S'
                 : (seriesState.sort === 'release_date' ? 'R' : 'T');
