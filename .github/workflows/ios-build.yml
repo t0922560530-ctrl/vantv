@@ -1,0 +1,120 @@
+name: Build VANTV iOS (.ipa)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - feat/ios-support
+    paths:
+      - 'public/**'
+      - 'src-tauri/**'
+      - '.github/workflows/ios-build.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios:
+    name: Build Unsigned iPhone IPA (arm64)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Rust & iOS arm64 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Initialize Tauri iOS project
+        run: |
+          if [ ! -d "src-tauri/gen/apple" ]; then
+            npx tauri ios init --ci
+          fi
+          ls -la src-tauri/gen/apple
+
+      - name: Enable HTTP & localhost playback in iOS Info.plist (ATS)
+        run: |
+          PLIST=$(find src-tauri/gen/apple -name "Info.plist" -path "*iOS*" | head -n 1)
+          if [ -z "$PLIST" ]; then
+            PLIST=$(find src-tauri/gen/apple -name "Info.plist" | head -n 1)
+          fi
+          echo "Patching Info.plist: $PLIST"
+          if [ -n "$PLIST" ]; then
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity:NSAllowsArbitraryLoads" "$PLIST" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$PLIST"
+            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity:NSAllowsLocalNetworking" "$PLIST" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST"
+          fi
+
+      - name: Build unsigned iOS .app (iphoneos arm64)
+        run: |
+          XCODEPROJ=$(find src-tauri/gen/apple -maxdepth 2 -name "*.xcodeproj" | head -n 1)
+          if [ -z "$XCODEPROJ" ]; then
+            echo "ERROR: .xcodeproj not found under src-tauri/gen/apple"
+            exit 1
+          fi
+          SCHEME=$(xcodebuild -list -project "$XCODEPROJ" | awk '/Schemes:/{flag=1; next} flag && NF{print $1; exit}')
+          echo "Using project=$XCODEPROJ scheme=$SCHEME"
+          xcodebuild \
+            -project "$XCODEPROJ" \
+            -scheme "$SCHEME" \
+            -configuration release \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package unsigned .ipa
+        run: |
+          APP_PATH=$(find build/ios/Build/Products -maxdepth 3 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: Built .app bundle not found"
+            find build/ios/Build/Products -maxdepth 4
+            exit 1
+          fi
+          echo "Packaging $APP_PATH"
+          rm -rf build/ipa-stage VANTV-ios-unsigned.ipa
+          mkdir -p build/ipa-stage/Payload
+          cp -R "$APP_PATH" build/ipa-stage/Payload/
+          (cd build/ipa-stage && zip -qry ../../VANTV-ios-unsigned.ipa Payload)
+          ls -lh VANTV-ios-unsigned.ipa
+
+      - name: Upload iOS .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VANTV-ios-unsigned-ipa
+          path: VANTV-ios-unsigned.ipa
+          retention-days: 30
+
+      - name: Attach .ipa to Draft Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-unsigned-latest
+          name: VANTV iOS Unsigned Build (.ipa)
+          body: |
+            此為自動編譯的 iPhone 未簽章安裝檔（`VANTV-ios-unsigned.ipa`）。
+            可使用 **AltStore / Sideloadly / TrollStore / 企業憑證簽名工具** 安裝至 iPhone。
+          draft: true
+          prerelease: true
+          files: VANTV-ios-unsigned.ipa

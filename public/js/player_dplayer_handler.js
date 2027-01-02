@@ -55,11 +55,11 @@ function initPlayer(videoUrl, sourceCode) {
                     if (currentHls && currentHls.destroy) { 
                         try { currentHls.destroy(); } catch (e) { console.warn('销毁旧HLS实例出错:', e); }
                     }
-                    const hls = new Hls(hlsConfig); 
-                    currentHls = hls;
-                    let errorCount = 0;
-                    let bufferAppendErrorCount = 0;
-                    
+                    videoElement.setAttribute('playsinline', '');
+                    videoElement.setAttribute('webkit-playsinline', '');
+                    videoElement.playsInline = true;
+                    videoElement.disableRemotePlayback = false;
+
                     videoElement.addEventListener('playing', function() {
                         hlsPlaybackStarted = true; 
                         errorDisplayedGlobal = false;
@@ -73,13 +73,31 @@ function initPlayer(videoUrl, sourceCode) {
                         } 
                     });
 
+                    // iPhone Safari / iOS WKWebView does not support MSE (Hls.isSupported() === false), use native HLS
+                    if (typeof Hls === 'undefined' || !Hls.isSupported()) {
+                        currentHls = null;
+                        videoElement.src = videoUrl;
+                        videoElement.addEventListener('loadedmetadata', function() {
+                            document.getElementById('loading').style.display = 'none';
+                            if (autoplayEnabled) {
+                                videoElement.play().catch(e => console.warn('iOS 自動播放需點擊:', e));
+                            }
+                        }, { once: true });
+                        videoElement.load();
+                        return;
+                    }
+
+                    const hls = new Hls(hlsConfig); 
+                    currentHls = hls;
+                    let errorCount = 0;
+                    let bufferAppendErrorCount = 0;
+
                     hls.loadSource(videoElement.src); // Use videoElement.src
                     hls.attachMedia(videoElement);
                     
                     const sourceElementForAirplay = document.createElement('source'); 
                     sourceElementForAirplay.src = videoUrl; 
-                    videoElement.appendChild(sourceElementForAirplay); 
-                    videoElement.disableRemotePlayback = false;
+                    videoElement.appendChild(sourceElementForAirplay);
                     
                     hls.on(Hls.Events.MANIFEST_PARSED, function() { 
                         if (autoplayEnabled) {
@@ -602,10 +620,14 @@ function initPlayer(videoUrl, sourceCode) {
     })();
 }
 
-class CustomHlsJsLoader extends Hls.DefaultConfig.loader {
+const BaseHlsLoader = (typeof Hls !== 'undefined' && Hls.DefaultConfig && Hls.DefaultConfig.loader)
+    ? Hls.DefaultConfig.loader
+    : class {};
+
+class CustomHlsJsLoader extends BaseHlsLoader {
     constructor(config) {
         super(config);
-        const load = this.load.bind(this);
+        const load = this.load ? this.load.bind(this) : function() {};
         this.load = function(context, config, callbacks) {
             if (context.type === 'manifest' || context.type === 'level') {
                 const onSuccess = callbacks.onSuccess;

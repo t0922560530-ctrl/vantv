@@ -146,14 +146,19 @@ async function fetchDoubanData(url) {
         }
 
         try {
-            if (typeof tauriConstants === 'undefined' || !tauriConstants.invoke) {
-                 console.warn('Tauri API (invoke) not available for Douban request.');
-                 const err = { code: 'unavailable', msg: '網路代理模組尚未就緒' };
-                 return url.includes('search_tags') ? { tags: [], error: err } : { subjects: [], error: err }; 
+            let response;
+            if (typeof tauriConstants !== 'undefined' && tauriConstants.invoke) {
+                response = await tauriConstants.invoke('make_http_request', { options: requestOptions });
+            } else if (typeof window !== 'undefined' && window.location && window.location.protocol.startsWith('http')) {
+                const proxyUrl = `/proxy/${encodeURIComponent(url)}`;
+                const webResp = await fetch(proxyUrl);
+                response = { status: webResp.status, body: await webResp.text() };
+            } else {
+                console.warn('Tauri API (invoke) not available for Douban request.');
+                const err = { code: 'unavailable', msg: '網路代理模組尚未就緒' };
+                return url.includes('search_tags') ? { tags: [], error: err } : { subjects: [], error: err };
             }
-
-            const response = await tauriConstants.invoke('make_http_request', { options: requestOptions });
-            console.log(`[MY_APP_DEBUG_DOUBAN] Response from Rust command (Attempt ${attempt + 1}). Status:`, response.status);
+            console.log(`[MY_APP_DEBUG_DOUBAN] Response (Attempt ${attempt + 1}). Status:`, response.status);
 
             if (response.status >= 200 && response.status < 300) {
                 try {

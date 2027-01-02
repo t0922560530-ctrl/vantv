@@ -17,6 +17,10 @@
       "destination": "/public/index.html"
     },
     {
+      "source": "/variety",
+      "destination": "/public/index.html"
+    },
+    {
       "source": "/anime",
       "destination": "/public/index.html"
     },

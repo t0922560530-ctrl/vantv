@@ -7,6 +7,11 @@
     <meta name="description" content="VANTV 高質感深色系影視串流平台，提供最新上架電影、電視劇、動漫、紀錄片、國家地區探索與精準搜尋。">
     <meta name="keywords" content="VANTV,線上電影,電視劇,動漫,紀錄片,影視搜尋">
     <meta name="theme-color" content="#070b14">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="VANTV">
+    <meta name="format-detection" content="telephone=no">
     <meta property="og:title" content="VANTV — 沉浸式影視串流平台">
     <meta property="og:description" content="首頁展示、分類探索、精準找片，完整支援桌面、平板與手機。">
     <meta property="og:type" content="website">
@@ -353,6 +358,12 @@
                         if (disclaimerModal) disclaimerModal.style.display = 'none';
                     });
                 }
+            }
+
+            if ('serviceWorker' in navigator &&
+                (window.location.protocol === 'https:' || window.location.hostname === 'localhost') &&
+                !window.__TAURI__ && !window.__TAURI_INTERNALS__) {
+                navigator.serviceWorker.register('./service-worker.js').catch(function () {});
             }
         });
     </script>

@@ -17,12 +17,6 @@ async function showDetails(id, vod_name, sourceCode) {
     try {
         let apiParams = ''; // Not used with current direct URL construction
         
-        // tauriConstants assumed to be global (from apiUtils.js)
-        if (!tauriConstants || !tauriConstants.invoke) {
-            console.error('[MY_APP_DEBUG_APP_DETAIL] Tauri invoke function is not available.');
-            throw new Error('Tauri API (invoke) not available for detail request.');
-        }
-
         let detailApiUrl;
         // API_CONFIG and API_SITES assumed to be global
         if (sourceCode.startsWith('custom_')) {
@@ -39,22 +33,36 @@ async function showDetails(id, vod_name, sourceCode) {
             detailApiUrl = baseDetailUrl + API_CONFIG.detail.path + encodeURIComponent(id);
         }
 
-        const requestOptions = {
-            url: detailApiUrl,
-            method: "GET",
-            headers: API_CONFIG.detail.headers,
-            timeout_secs: 15 
-        };
-        console.log(`[MY_APP_DEBUG_APP_DETAIL] Invoking make_http_request for details:`, JSON.stringify(requestOptions));
+        let rawBody = '';
+        if (typeof tauriConstants !== 'undefined' && tauriConstants.invoke) {
+            const requestOptions = {
+                url: detailApiUrl,
+                method: "GET",
+                headers: API_CONFIG.detail.headers,
+                timeout_secs: 15 
+            };
+            console.log(`[MY_APP_DEBUG_APP_DETAIL] Invoking make_http_request for details:`, JSON.stringify(requestOptions));
 
-        const rustResponse = await tauriConstants.invoke('make_http_request', { options: requestOptions });
-        console.log(`[MY_APP_DEBUG_APP_DETAIL] Detail Response from Rust. Status: ${rustResponse.status}. Body preview: ${(rustResponse.body || "").substring(0,100)}`);
+            const rustResponse = await tauriConstants.invoke('make_http_request', { options: requestOptions });
+            console.log(`[MY_APP_DEBUG_APP_DETAIL] Detail Response from Rust. Status: ${rustResponse.status}. Body preview: ${(rustResponse.body || "").substring(0,100)}`);
 
-        if (!(rustResponse.status >= 200 && rustResponse.status < 300)) {
-            throw new Error(`Failed to fetch details (via Rust). Status: ${rustResponse.status}, Body: ${rustResponse.body}`);
+            if (!(rustResponse.status >= 200 && rustResponse.status < 300)) {
+                throw new Error(`Failed to fetch details (via Rust). Status: ${rustResponse.status}, Body: ${rustResponse.body}`);
+            }
+            rawBody = rustResponse.body || '';
+        } else {
+            // Web / iOS Safari PWA fallback via /proxy/
+            const targetUrl = (typeof window !== 'undefined' && window.location.protocol.startsWith('http') && !detailApiUrl.startsWith('/'))
+                ? `/proxy/${encodeURIComponent(detailApiUrl)}`
+                : detailApiUrl;
+            const resp = await fetch(targetUrl);
+            if (!resp.ok) {
+                throw new Error(`Failed to fetch details (via Web). Status: ${resp.status}`);
+            }
+            rawBody = await resp.text();
         }
         
-        const data = JSON.parse(rustResponse.body);
+        const data = JSON.parse(rawBody);
         
         const modal = document.getElementById('modal');
         const modalTitleEl = document.getElementById('modalTitle'); // Renamed to avoid conflict

@@ -38,7 +38,8 @@ html, body {
   top: 0;
   left: 0;
   right: 0;
-  height: var(--v2-nav-h);
+  height: calc(var(--v2-nav-h) + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
   z-index: 55;
   background: linear-gradient(180deg, rgba(7, 11, 20, 0.94) 0%, rgba(7, 11, 20, 0.78) 100%);
   backdrop-filter: blur(14px);
@@ -50,7 +51,7 @@ html, body {
 .v2-topbar-inner {
   max-width: 1440px;
   margin: 0 auto;
-  height: 100%;
+  height: var(--v2-nav-h);
   padding: 0 20px;
   display: flex;
   align-items: center;
@@ -159,7 +160,7 @@ html, body {
 /* Mobile Quick Sub-Drawer */
 .v2-mobile-menu-panel {
   position: fixed;
-  top: var(--v2-nav-h);
+  top: calc(var(--v2-nav-h) + env(safe-area-inset-top, 0px));
   left: 0;
   right: 0;
   z-index: 54;
@@ -195,8 +196,8 @@ html, body {
 
 /* Main Content Wrapper */
 .v2-main {
-  padding-top: var(--v2-nav-h);
-  padding-bottom: 84px;
+  padding-top: calc(var(--v2-nav-h) + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   min-height: 100vh;
 }
 
@@ -224,7 +225,8 @@ html, body {
   bottom: 0;
   left: 0;
   right: 0;
-  height: 62px;
+  height: calc(62px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   z-index: 55;
   background: rgba(7, 11, 20, 0.96);
   backdrop-filter: blur(14px);

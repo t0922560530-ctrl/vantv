@@ -1489,7 +1489,7 @@ pub fn open_downloads_folder(app: tauri::AppHandle) -> Result<String, String> {
         return Ok(clean_dir);
     }
 
-    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android"), not(target_os = "ios")))]
     {
         std::process::Command::new("xdg-open")
             .arg(&clean_dir)
@@ -1501,6 +1501,12 @@ pub fn open_downloads_folder(app: tauri::AppHandle) -> Result<String, String> {
     #[cfg(target_os = "android")]
     {
         Err("Android 請在系統檔案管理員查看 Download/vantv".to_string())
+    }
+
+    #[cfg(target_os = "ios")]
+    {
+        let _ = clean_dir;
+        Err("iOS 請直接在 App 內「下載管理」檢視與播放已下載影片".to_string())
     }
 }
 
@@ -1536,7 +1542,7 @@ pub fn open_local_video(app: tauri::AppHandle, path: String) -> Result<(), Strin
         return Ok(());
     }
 
-    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android"), not(target_os = "ios")))]
     {
         std::process::Command::new("xdg-open")
             .arg(&clean_target)
@@ -1548,6 +1554,12 @@ pub fn open_local_video(app: tauri::AppHandle, path: String) -> Result<(), Strin
     #[cfg(target_os = "android")]
     {
         Err("Android 請透過 AndroidBridge.openDownloadedVideo 開啟本地影片".to_string())
+    }
+
+    #[cfg(target_os = "ios")]
+    {
+        let _ = clean_target;
+        Err("iOS 請直接使用內建播放器觀看離線影片".to_string())
     }
 }
 
@@ -1594,7 +1606,7 @@ pub fn open_external_url(url: String) -> Result<(), String> {
         return Ok(());
     }
 
-    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android"), not(target_os = "ios")))]
     {
         std::process::Command::new("xdg-open")
             .arg(trimmed)
@@ -1606,6 +1618,11 @@ pub fn open_external_url(url: String) -> Result<(), String> {
     #[cfg(target_os = "android")]
     {
         Err("Android 请通过 AndroidBridge.openExternalUrl 打开外部链接".to_string())
+    }
+
+    #[cfg(target_os = "ios")]
+    {
+        Err("iOS 請直接使用瀏覽器開啟連結".to_string())
     }
 }
 
