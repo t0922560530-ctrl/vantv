@@ -27,3 +27,14 @@
     display: flex; /* Default display for items, will be controlled by JS */
     padding-left: 15px; /* Indent offset options slightly */
 }
+
+/* iPhone notch & home indicator safe-area support */
+.player-header {
+    padding-top: calc(1rem + env(safe-area-inset-top, 0px));
+    padding-left: calc(1rem + env(safe-area-inset-left, 0px));
+    padding-right: calc(1rem + env(safe-area-inset-right, 0px));
+}
+
+body {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}

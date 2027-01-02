@@ -59,8 +59,7 @@
         { slug: 'tencent', label: '騰訊視頻', shortLabel: '騰訊視頻', doubanTag: '腾讯视频' },
         { slug: 'youku', label: '優酷', shortLabel: '優酷', doubanTag: '优酷' },
         { slug: 'mango', label: '芒果TV', shortLabel: '芒果TV', doubanTag: '芒果TV' },
-        { slug: 'disney', label: 'Disney+', shortLabel: 'Disney+', doubanTag: 'Disney+' },
-        { slug: 'bilibili', label: 'B站', shortLabel: 'B站', doubanTag: 'bilibili' }
+        { slug: 'disney', label: 'Disney+', shortLabel: 'Disney+', doubanTag: 'Disney+' }
     ];
 
     const RANKING_TYPES = [
@@ -70,6 +69,13 @@
         { slug: 'anime', label: '動漫榜', shortLabel: '動漫', doubanTag: '动画' },
         { slug: 'documentary', label: '紀錄片榜', shortLabel: '紀錄片', doubanTag: '纪录片' },
         { slug: 'variety', label: '綜藝榜', shortLabel: '綜藝', doubanTag: '综艺' }
+    ];
+
+    const RANKING_REGIONS = [
+        { slug: '', label: '全部地區', doubanCountries: [''] },
+        { slug: 'chinese', label: '華語', doubanCountries: ['中国大陆', '中国香港', '中国台湾'] },
+        { slug: 'western', label: '歐美', doubanCountries: ['欧美'] },
+        { slug: 'jpkr', label: '日韓', doubanCountries: ['日本', '韩国'] }
     ];
 
     const BANNED_ADULT_KEYWORDS = [
@@ -178,10 +184,13 @@
         if (/纪录|記錄|记录|紀錄/.test(tn) || /纪录片|紀錄片/.test(vc)) {
             return 'documentary';
         }
+        if (/综艺|綜藝|真人秀|脱口秀|脫口秀/.test(tn) || /综艺|綜藝|真人秀|脱口秀|脫口秀/.test(vc) || Number(typeId1) === 3 || Number(typeId) === 3) {
+            return 'variety';
+        }
         if (/动漫|動漫|动画|動畫|番剧|番劇|少儿/.test(tn) || Number(typeId1) === 4 || Number(typeId) === 4) {
             return 'anime';
         }
-        if (/剧|劇|连续|連續|综艺|綜藝|短剧|短劇/.test(tn) || Number(typeId1) === 2 || Number(typeId) === 2) {
+        if (/剧|劇|连续|連續|短剧|短劇/.test(tn) || Number(typeId1) === 2 || Number(typeId) === 2) {
             return 'series';
         }
         if (/电影|電影|片$/.test(tn) || Number(typeId1) === 1 || Number(typeId) === 1) {
@@ -439,8 +448,8 @@
         try {
             const data = await httpGetJson(`${source.api}/api.php/provide/vod/?ac=list`, {}, 8);
             const classes = Array.isArray(data.class) ? data.class : [];
-            const leafBuckets = { movie: [], series: [], anime: [], documentary: [] };
-            const parentFallbacks = { movie: [], series: [], anime: [], documentary: [] };
+            const leafBuckets = { movie: [], series: [], anime: [], documentary: [], variety: [] };
+            const parentFallbacks = { movie: [], series: [], anime: [], documentary: [], variety: [] };
             const shortDramaMap = {
                 all: [],
                 reversal: [],
@@ -459,7 +468,7 @@
             }
 
             // Determine top-level parent IDs by name
-            let movieParentId = 1, seriesParentId = 2, animeParentId = 4, shortDramaParentId = -1;
+            let movieParentId = 1, seriesParentId = 2, varietyParentId = 3, animeParentId = 4, shortDramaParentId = -1;
             for (const c of classes) {
                 const pid = Number(c.type_pid || 0);
                 const id = Number(c.type_id);
@@ -467,6 +476,7 @@
                 if (pid === 0) {
                     if (/电影|電影/.test(name)) movieParentId = id;
                     else if (/连续|連續|电视|電視/.test(name)) seriesParentId = id;
+                    else if (/综艺|綜藝/.test(name)) varietyParentId = id;
                     else if (/动漫|動漫|动画|動畫/.test(name)) animeParentId = id;
                     else if (/短剧|短劇|爽文/.test(name)) shortDramaParentId = id;
                 }
@@ -502,6 +512,10 @@
 
                 if (/纪录|記錄|记录|紀錄/.test(name)) {
                     leafBuckets.documentary.push({ id, name, priority: 10 });
+                } else if (/综艺|綜藝/.test(name) || pid === varietyParentId) {
+                    const target = isContainerParent ? parentFallbacks.variety : leafBuckets.variety;
+                    const prio = /大陆|大陸|国产|國產/.test(name) ? 10 : (/港台|台湾|台灣/.test(name) ? 9 : (/日韩|日韓|韩国|韓國|日本/.test(name) ? 8 : (/欧美|歐美/.test(name) ? 7 : 5)));
+                    target.push({ id, name, priority: prio });
                 } else if (/动漫|動漫|动画|動畫|番剧|番劇/.test(name) || pid === animeParentId) {
                     const target = isContainerParent ? parentFallbacks.anime : leafBuckets.anime;
                     const prio = /日韩|日韓|日本/.test(name) ? 10 : (/国产|國產|大陆|大陸/.test(name) ? 9 : (/欧美|歐美/.test(name) ? 8 : 5));
@@ -527,6 +541,7 @@
                 series: finalize(leafBuckets.series, parentFallbacks.series),
                 anime: finalize(leafBuckets.anime, parentFallbacks.anime),
                 documentary: finalize(leafBuckets.documentary, parentFallbacks.documentary),
+                variety: finalize(leafBuckets.variety, parentFallbacks.variety),
                 shortdrama: shortDramaMap
             };
 
@@ -535,7 +550,7 @@
         } catch (e) {
             console.warn(`[VantvData] Category fetch failed for ${source.code}:`, e.message);
             return {
-                movie: [], series: [], anime: [], documentary: [],
+                movie: [], series: [], anime: [], documentary: [], variety: [],
                 shortdrama: { all: [], reversal: [], modern: [], costume: [], romance: [], suspense: [], timeshift: [] }
             };
         }
@@ -622,7 +637,7 @@
                 const cats = await getSourceCategories(src);
                 const bucket = cats[mediaType] || [];
                 // Query top leaf child categories in parallel (e.g., 5 movie genres, 5 series regions, 3 anime subcats)
-                const maxCats = mediaType === 'movie' ? 5 : (mediaType === 'series' ? 5 : (mediaType === 'anime' ? 3 : 2));
+                const maxCats = mediaType === 'movie' ? 5 : (mediaType === 'series' ? 5 : (mediaType === 'variety' ? 4 : (mediaType === 'anime' ? 3 : 2)));
                 const targetIds = bucket.slice(0, maxCats);
 
                 if (targetIds.length === 0) {
@@ -680,20 +695,43 @@
         return Array.from(dedup.values());
     }
 
-    async function fetchDoubanFeed({ tags = '', genres = '', countries = '', year_range = '', sort = 'T', start = 0, mediaTypeHint = 'movie', countryHint = '', genreHint = '', platformHint = '' } = {}) {
-        if (localStorage.getItem('doubanEnabled') === 'false') return [];
-        if (typeof fetchNewDoubanSearch !== 'function') return [];
-        const data = await fetchNewDoubanSearch({
-            tags,
-            genres,
-            countries,
-            year_range,
-            sort,
-            range: '0,10',
-            start: String(start || 0)
-        });
-        const subjects = (data && Array.isArray(data.subjects)) ? data.subjects : [];
-        return subjects.map(s => normalizeDoubanItem(s, mediaTypeHint, countryHint, genreHint, year_range, platformHint));
+    async function fetchDoubanFeed({ tags = '', genres = '', countries = '', year_range = '', sort = 'T', range = '0,10', start = 0, mediaTypeHint = 'movie', countryHint = '', genreHint = '', platformHint = '' } = {}) {
+        const withStatus = (arr, status, errorCode = '', errorMsg = '') => {
+            arr.doubanStatus = status;
+            arr.doubanError = errorCode;
+            arr.doubanErrorMsg = errorMsg;
+            return arr;
+        };
+        if (localStorage.getItem('doubanEnabled') === 'false') {
+            return withStatus([], 'disabled', 'disabled', '豆瓣推薦輔助目前已關閉，請先於設定頁開啟。');
+        }
+        if (typeof fetchNewDoubanSearch !== 'function') {
+            return withStatus([], 'error', 'unavailable', '豆瓣資料模組尚未就緒，請稍後重試。');
+        }
+        try {
+            const data = await fetchNewDoubanSearch({
+                tags,
+                genres,
+                countries,
+                year_range,
+                sort,
+                range: range || '0,10',
+                start: String(start || 0)
+            });
+            if (data && data.error) {
+                return withStatus(
+                    [],
+                    'error',
+                    data.error.code || 'error',
+                    data.error.msg || '豆瓣資料讀取失敗，請稍後重試。'
+                );
+            }
+            const subjects = (data && Array.isArray(data.subjects)) ? data.subjects : [];
+            const items = subjects.map(s => normalizeDoubanItem(s, mediaTypeHint, countryHint, genreHint, year_range, platformHint));
+            return withStatus(items, 'ok');
+        } catch (err) {
+            return withStatus([], 'error', 'exception', (err && err.message) ? err.message : '豆瓣資料讀取失敗，請稍後重試。');
+        }
     }
 
     function toSimp(str) {
@@ -940,6 +978,7 @@
         YEAR_OPTIONS,
         SERIES_PLATFORMS,
         RANKING_TYPES,
+        RANKING_REGIONS,
         MY_LIST_STORAGE_KEY,
         clearAllCaches,
         httpGetJson,
