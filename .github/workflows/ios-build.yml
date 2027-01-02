@@ -17,7 +17,7 @@ permissions:
 jobs:
   build-ios:
     name: Build Unsigned iPhone IPA (arm64)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository
