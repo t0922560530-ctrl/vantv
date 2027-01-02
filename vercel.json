@@ -1,4 +1,5 @@
 {
+  "outputDirectory": "public",
   "rewrites": [
     {
       "source": "/proxy/:path*",
@@ -6,55 +7,55 @@
     },
     {
       "source": "/movies",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/series",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/shortdrama",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/variety",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/anime",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/documentary",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/country",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/country/:slug*",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/ranking",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/mylist",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/downloads",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/search",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     },
     {
       "source": "/settings",
-      "destination": "/public/index.html"
+      "destination": "/index.html"
     }
   ]
 }
